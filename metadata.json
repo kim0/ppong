@@ -1,0 +1,6 @@
+{
+  "name": "Plasma Pong",
+  "description": "Retro-authentic WebGPU/WGSL fluid dynamics arcade Pong with spectral plasma physics, jet/suction/shockwave abilities, sandbox mode, and a procedural Web Audio soundtrack.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

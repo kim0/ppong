@@ -1,0 +1,81 @@
+{
+  "timestamp": "2026-11-29T14:03:08.018Z",
+  "mode": "bench",
+  "ok": true,
+  "targetFps": 120,
+  "budgets": {
+    "desktopFrameMsP95": 8.33,
+    "desktopCpuStepMsP95": 2
+  },
+  "bundle": {
+    "chunkCount": 5,
+    "totalRawBytes": 171175,
+    "totalGzipBytes": 47053,
+    "totalGzipKb": 45.95,
+    "chunks": [
+      {
+        "file": "audio-synth-BnFYFG0D.js",
+        "rawBytes": 17355,
+        "gzipBytes": 5004
+      },
+      {
+        "file": "game-core-DaSF2f8D.js",
+        "rawBytes": 16155,
+        "gzipBytes": 5548
+      },
+      {
+        "file": "gpu-fluid-DHscpu4g.js",
+        "rawBytes": 73665,
+        "gzipBytes": 20022
+      },
+      {
+        "file": "index-B3yinlr0.css",
+        "rawBytes": 22549,
+        "gzipBytes": 4906
+      },
+      {
+        "file": "index-RkeHmjmk.js",
+        "rawBytes": 41451,
+        "gzipBytes": 11573
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "fmt:check",
+      "cmd": "oxfmt",
+      "status": "skipped",
+      "reason": "oxfmt not installed"
+    },
+    {
+      "name": "lint:oxc",
+      "cmd": "oxlint",
+      "status": "skipped",
+      "reason": "oxlint not installed"
+    },
+    {
+      "name": "typecheck",
+      "cmd": "npm run typecheck",
+      "status": "pass",
+      "durationMs": 661
+    },
+    {
+      "name": "check:wgsl",
+      "cmd": "npm run check:wgsl",
+      "status": "pass",
+      "durationMs": 303
+    },
+    {
+      "name": "test:unit",
+      "cmd": "npm run test:unit",
+      "status": "pass",
+      "durationMs": 1453
+    },
+    {
+      "name": "build",
+      "cmd": "npm run build",
+      "status": "pass",
+      "durationMs": 911
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 2,
+  "targetFps": 120,
+  "profiles": {
+    "mobile": {
+      "gridW": 256,
+      "gridH": 144,
+      "jacobiIters": 20,
+      "particles": 2048,
+      "budgetFrameMsP95": 8.33,
+      "budgetCpuStepMsP95": 2.0,
+      "baselineFrameMsP95": 7.4,
+      "baselineCpuStepMsP95": 1.4
+    },
+    "desktop": {
+      "gridW": 320,
+      "gridH": 180,
+      "jacobiIters": 28,
+      "particles": 4096,
+      "budgetFrameMsP95": 8.33,
+      "budgetCpuStepMsP95": 2.0,
+      "baselineFrameMsP95": 6.8,
+      "baselineCpuStepMsP95": 1.2
+    }
+  }
+}

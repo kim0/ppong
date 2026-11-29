@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Plasma Pong</title>
+    <meta
+      name="description"
+      content="Retro-authentic WebGPU/WGSL fluid dynamics arcade Pong with spectral plasma physics, jet/suction/shockwave abilities, sandbox mode, and a procedural Web Audio soundtrack."
+    />
+    <meta property="og:title" content="Plasma Pong" />
+    <meta
+      property="og:description"
+      content="WebGPU fluid dynamics arcade Pong with spectral plasma currents and procedural synth audio."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body class="bg-black text-white overflow-hidden select-none" data-state="title">
+    <div id="app" class="relative w-dvw h-dvh overflow-hidden bg-black">
+      <canvas
+        id="plasma-canvas"
+        data-testid="plasma-canvas"
+        class="block w-full h-full touch-none"
+      ></canvas>
+      <div id="hud-root" class="fixed inset-0 pointer-events-none z-10"></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
