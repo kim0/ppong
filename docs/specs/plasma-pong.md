@@ -1,6 +1,6 @@
 # Plasma Pong: product and verification spec
 
-Status: v2 design contract. The alpha is a reference implementation, not proof that the requirements below pass. “Plasma Pong” is a working reference to Stephen Taylor's game, not a cleared commercial title.
+Status: v3 design contract. The alpha review established the cut order in §6. The alpha is a reference implementation, not proof that the requirements below pass. “Plasma Pong” is a working reference to Stephen Taylor's game, not a cleared commercial title.
 
 ## 1. The experience
 
@@ -13,7 +13,10 @@ Make a fluid-physics arcade game that is faithful, visually pleasing, and perfor
 
 Reference playtest: a jet bends a center serve; a vacuum capture becomes a charged return; a prepared cross-current beats a straight shot. Give each a no-ability control case and a clear visual signal. Tune the curve, charge, and pacing against this set before adding modes.
 
-## 2. Portrait is a first-class experiment, not stretched Classic
+## 2. Make trackpad play obvious; prototype portrait separately
+
+Laptop default hint: steer with the trackpad, hold D to jet, hold A to charge vacuum, deliberately release A to blast. Mouse buttons are optional shortcuts. Show the hint at first play without blocking the rally. One real-input check must steer and use both abilities without a secondary click.
+
 
 For phone portrait, prototype a top/bottom court. Your horizontal paddle is at the bottom; the AI is at the top. The ball travels mostly up/down, reflecting off the left/right side walls and scoring only beyond a top/bottom goal. Rotate the whole logical court, including velocity vectors, ability directions, goals, AI viewpoints and aiming. Keep Classic rules, 120 Hz tick, proportions and speed in court units; transform input, rendering and flow consistently. Do not infer court dimensions from CSS aspect ratio. Letterbox or use spare space for controls. Keep separate local records until the inputs prove comparable.
 
@@ -41,19 +44,42 @@ Record the exact commit, command, device/browser/backend, scenario, and outcome.
 | Hardware perf | Record a warmed, fixed active-rally scenario on one desktop plus representative iOS and Android phones. Separate live frame intervals, missed frames and CPU work from diagnostic stepped simulation timings. Aim for p95 around 16.7 ms at 60 Hz on the declared supported profile; 8.33 ms at 120 Hz is a stretch on eligible hardware. Record several minutes of sustained play and quality changes. Compare like-for-like on baseline and candidate; investigate >10% regression before promotion. Software rendering is smoke, never hardware certification. |
 | Feel | First-time players complete an intentional bend, understand why they missed, and knowingly choose to rematch. A replay from the last failed build or a forced debug goal cannot stand in for this. |
 
-Apply Cursor Pstack pragmatically: experience before architecture, one observable change per small cut, red before green when you have a defect, real-artifact proof, and independent evidence review. Order the work: verification foundation; one polished Classic rally and rematch; portrait input prototype and real-device gate; Sandbox/playtest share loop. No public launch or unrequested changes in this source-review pass.
+Apply Cursor Pstack pragmatically: experience before architecture, one observable change per small cut, red before green when you have a defect, real-artifact proof, and independent evidence review. The required order is in §6. No feature earns a pass from a debug-only substitute, and no public launch is part of this plan.
 
 ## 5. Commercial experiment after the rally works
 
 Position it as “Bend the impossible shot. Send it to a friend.” Start with hand-authored **Daily Trick Shots**. A link boots the exact versioned setup, with no login. Measure second attempts, rematches and recipient play starts in an opt-in playtest; don't add public telemetry before setting a privacy plan. Share the challenge recipe or a **Plasma Postcard** (short clip plus playable link), not a claimed exact replay. An exact replay/leaderboard needs a versioned reference evaluator or measured cross-device parity; a seeded GPU simulation alone is not proof. Keep Classic and the browser sampler frictionless. Test willingness to pay for a curated campaign, local-versus extras and the richer Sandbox only after repeat play is evident. No pay-to-win, mid-rally ads, accounts or online matchmaking in the first cut. Choose a distinct title before marketing unless rights are confirmed.
 
-## 6. Independent alpha review lanes
+## 6. Implementation order and the alpha review record
 
-1. Classic fidelity and game feel. Own core game, AI, tuning and the three reference shots.
-2. GPU and fallback. Own shader ABI, render/probe cadence, backend behavior, and real hardware budgets.
-3. Input, portrait, and accessibility. Own court transform at the boundary, controls, cancel behavior, mobile and onboarding.
-4. Audiovisual and Sandbox. Own legibility, actual audio, Sandbox parity and creative controls.
-5. Verification and delivery. Own locked tooling, browser path, accurate receipts and the proof matrix.
-6. Sharing and launch. Own a small versioned challenge recipe, replay constraints and the launch/playtest experiment.
+Six independent Astra Max reviews read the [alpha snapshot](https://github.com/kim0/ppong/blob/e0cbf11e7598c4ed7dd6487944b14317fe47a01c). Selected defects were reproduced in isolated domain and simulated-GPU probes. That is not a full browser run, a MacBook reproduction, or a physical-device benchmark.
 
-Each lane cites source lines, separates proven gaps from prototype questions, and proposes the first smallest independent cut with its acceptance witness. Do not assign overlapping implementation files in parallel before the lead resolves ownership.
+### Cut 0: Make the browser gate honest and capture the reported jet failure
+
+Pin a compatible browser runner and serve a fresh production build. Identify the real renderer positively; the forced Canvas control must not satisfy the WebGPU gate. Record actual, warmed browser frame intervals separately from fixed-step diagnostics. The [old smoke](https://github.com/kim0/ppong/blob/e0cbf11e7598c4ed7dd6487944b14317fe47a01c/tests/e2e/webgpu-smoke.spec.ts#L3-L21) does not identify the renderer. The [old benchmark](https://github.com/kim0/ppong/blob/e0cbf11e7598c4ed7dd6487944b14317fe47a01c/scripts/verify.mjs#L105-L146) does not run the browser.
+
+The first behavioral test is a paired rally: same court/profile, incoming ball, initial fluid and paddle setup; hold real left mouse in one run, and follow identical pointer movement without clicking in the other. Measure ball position/velocity at a fixed pre-contact checkpoint, or whether it crosses a reachable target before contact. Keep a near aligned shot and a nearby miss as controls. The test may arrange the initial scene, but must use actual input and never inject a splat, directly set a jet action, move the ball after the shot starts, or count paddle contact as success. Record the active ability, local velocity probe around the ball, trajectory/target result, and a short visible before/after. Exercise WebGPU and forced Canvas separately. Then repeat with D to cover a trackpad-friendly path. Preset the acceptance threshold before tuning; an effect that is only detectable in logs fails the real-player witness.
+
+The current [coupling test](https://github.com/kim0/ppong/blob/e0cbf11e7598c4ed7dd6487944b14317fe47a01c/tests/e2e/gameplay-coupling.spec.ts#L12-L21) injects fluid beside the ball. The [visual flare](https://github.com/kim0/ppong/blob/e0cbf11e7598c4ed7dd6487944b14317fe47a01c/src/gpu/shaders/render_fluid.wgsl#L82-L91) and [physical nozzle forcing](https://github.com/kim0/ppong/blob/e0cbf11e7598c4ed7dd6487944b14317fe47a01c/src/gpu/shaders/inject_forces.wgsl#L22-L38) are separate. A reported visible jet with no useful ball movement is a blocker; the exact failing backend/cause must be measured, not inferred from the flare. If the baseline passes, record the conditions that make it pass and reproduce in a normal rally before changing tuning.
+
+### Cut 1: Make a real jet shot feel useful
+
+Use the paired witness to locate the failure in input, force footprint/transport, probe lifetime, or ball coupling. Change the smallest failing stage; do not add a hidden direct ball kick to make the example pass. The visible stream and the useful current should agree. An aimed jet must noticeably change an in-reach shot, and an unaligned jet must not act like remote control. Verify that someone can make the shot from the real Play screen and retry it without the debug bridge.
+
+### Cut 2: Make Classic fair and repeatable
+
+Ship independent fixes within this cut, each with its own regression:
+
+- One deliberate charged release spends the charge and applies one pulse, including during hitstop. Cancellation never fires. The [model](https://github.com/kim0/ppong/blob/e0cbf11e7598c4ed7dd6487944b14317fe47a01c/src/game/GameEngine.ts#L255-L282) retained spent charge in the alpha. Preserve keyboard and mouse neighbors.
+- Keep AI speed consistent over equal simulated time and reset run seed, clock, input and flow on retry. Reject previous-scene probe results after reset and stop destructive quality changes from clearing live flow. Isolate Sandbox state and emitters on both backends; [Canvas](https://github.com/kim0/ppong/blob/e0cbf11e7598c4ed7dd6487944b14317fe47a01c/src/gpu/CanvasFluidFallback.ts#L464-L484) previously applied its saved emitters in Arcade. Measure real frame pacing on desktop, iPhone and Android before optimizing or certifying a device.
+- Mount the touch overlay where HUD creation cannot remove it. The [alpha creates the overlay first](https://github.com/kim0/ppong/blob/e0cbf11e7598c4ed7dd6487944b14317fe47a01c/src/main.ts#L151-L176), then the [HUD clears its host](https://github.com/kim0/ppong/blob/e0cbf11e7598c4ed7dd6487944b14317fe47a01c/src/ui/HudController.ts#L205-L208). Verify visible and hit-testable touch buttons in the served build. Teach the trackpad controls and verify a first rally without a secondary click.
+
+### Cut 3: Polish the rally and choose a phone layout
+
+Keep ball, paddle, charge and release readable against maximum effects. Verify actual audible mix and first-gesture unlock, not a calculated pitch number. Prototype the rotated bottom-paddle court with an off-court thumb rail and large Jet and Vacuum pads; compare the one-thumb alternative on physical phones. Preserve landscape Classic, and keep the weaker portrait scheme out of the release.
+
+### Later: Sandbox and one shareable shot
+
+Restore expressive Sandbox tools after isolation. Pilot one small, immutable Trick Shot and instant retry. A link promises the same setup, not the same simulated trajectory. Leave exact replays, leaderboards, accounts, and multiplayer out of the initial cut.
+
+Use one implementation owner per cut wherever input, physics and rendering overlap. Independent reviewers can verify outcomes in parallel. Reconfirm the baseline, make one small behavior change, and report the pinned evidence before starting the next cut. Treat missing GPU, browser or hardware evidence as blocked, not green.
