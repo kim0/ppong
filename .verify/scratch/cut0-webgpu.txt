@@ -1,0 +1,111 @@
+### Result
+{"label":"webgpu-attempt","caps":{"backend":"cpu-fallback","adapterName":"Canvas2D Software Fluid Engine","shaderF16":false,"timestampQuery":false,"subgroups":false,"sharedWorkgroupTiling":false,"maxWorkgroupInvocations":0,"targetFps":120},"gpuErrors":[],"jetComparison":{"control":{"name":"control_no_click","contactFrame":null,"x":0.1842,"y":0.5082,"vx":-0.5328,"vy":0.0197,"p1y":0.56,"p1jet":0,"p1suc":0,"p1chg":0,"fvxEnd":-0.2614,"fvyEnd":-0.1642,"peakFvx":0.7764,"minFvx":-0.2614,"peakFvy":-0.8404,"ke":0.4996,"maxSpd":0.967,"rally":0},"leftClick":{"name":"real_left_click_jet","contactFrame":null,"x":0.1896,"y":0.5034,"vx":-0.4826,"vy":-0.0126,"p1y":0.56,"p1jet":1,"p1suc":0,"p1chg":0,"fvxEnd":2.3403,"fvyEnd":-0.9413,"peakFvx":2.3403,"minFvx":-0.2376,"peakFvy":-1.0463,"ke":0.5681,"maxSpd":1.4601,"rally":0},"keyD":{"name":"real_keyD_jet","contactFrame":null,"x":0.1898,"y":0.5014,"vx":-0.4776,"vy":-0.0153,"p1y":0.56,"p1jet":1,"p1suc":0,"p1chg":0,"fvxEnd":2.4541,"fvyEnd":-0.9033,"peakFvx":2.4541,"minFvx":-0.2386,"peakFvy":-1.0002,"ke":0.5369,"maxSpd":1.5648,"rally":0},"deltaLClick":{"dx":0.0054,"dy":-0.0048,"dvx":0.0502,"dvy":-0.0323},"deltaKeyD":{"dx":0.0056,"dy":-0.0068,"dvx":0.0552,"dvy":-0.035}},"suctionComparison":{"sucControl":{"name":"suction_control","contactFrame":null,"x":0.1535,"y":0.4421,"vx":-0.4146,"vy":0.0429,"p1y":0.56,"p1jet":0,"p1suc":0,"p1chg":0,"fvxEnd":0.036,"fvyEnd":-0.1012,"peakFvx":0.8834,"minFvx":-0.013,"peakFvy":1.0187,"ke":0.455,"maxSpd":0.8569,"rally":0},"rightClickSuc":{"name":"real_right_click_suction","contactFrame":null,"x":0.1517,"y":0.4426,"vx":-0.4312,"vy":0.0528,"p1y":0.56,"p1jet":0,"p1suc":1,"p1chg":1,"fvxEnd":-0.3296,"fvyEnd":-0.0852,"peakFvx":0.8817,"minFvx":-0.3296,"peakFvy":1.0176,"ke":0.4617,"maxSpd":0.8675,"rally":0},"keyASuc":{"name":"real_keyA_suction","contactFrame":null,"x":0.1512,"y":0.4422,"vx":-0.4322,"vy":0.0516,"p1y":0.56,"p1jet":0,"p1suc":1,"p1chg":1,"fvxEnd":-0.3024,"fvyEnd":-0.0943,"peakFvx":0.8795,"minFvx":-0.3024,"peakFvy":1.0171,"ke":0.4262,"maxSpd":0.8551,"rally":0},"deltaRightClick":{"dx":-0.0018,"dy":0.0005,"dvx":-0.0166,"dvy":0.0099},"deltaKeyA":{"dx":-0.0023,"dy":0.0001,"dvx":-0.0176,"dvy":0.0087}}}
+### Ran Playwright code
+```js
+await (async (page) => {
+    await page.waitForFunction(() => Boolean(window.__PLASMA_DEBUG__));
+    const caps = await page.evaluate(() => window.__PLASMA_DEBUG__.getCapabilities());
+    const gpuErrors = await page.evaluate(() => window.__PLASMA_DEBUG__.getGpuErrors());
+    const rect = await page.evaluate(() => {
+      const r = document.querySelector("canvas").getBoundingClientRect();
+      return { left: r.left, top: r.top, width: r.width, height: r.height };
+    });
+
+    async function runScenario(name, setupInput, releaseInput, ballStart, steps, shotPath) {
+      await page.evaluate(({ ballStart }) => {
+        window.__PLASMA_DEBUG__.pause();
+        window.__PLASMA_DEBUG__.reset({ mode: "playing", subMode: "1p", level: 1, seed: 42 });
+        window.__PLASMA_DEBUG__.setBallState(ballStart);
+      }, { ballStart });
+
+      await setupInput(page, rect);
+
+      let peakFvx = 0, peakFvy = 0, minFvx = 0;
+      let finalSnap = null;
+      let contactFrame = null;
+      for (let f = 1; f <= steps; f++) {
+        const snap = await page.evaluate(() => window.__PLASMA_DEBUG__.step(1, 1 / 60));
+        if (Math.abs(snap.probes.ballVelX) > Math.abs(peakFvx)) peakFvx = snap.probes.ballVelX;
+        if (Math.abs(snap.probes.ballVelY) > Math.abs(peakFvy)) peakFvy = snap.probes.ballVelY;
+        if (snap.probes.ballVelX < minFvx) minFvx = snap.probes.ballVelX;
+        finalSnap = snap;
+        if (snap.rally > 0 || snap.ball.x < 0.085) { contactFrame = f; break; }
+      }
+
+      if (shotPath) {
+        await page.screenshot({ path: shotPath, timeout: 20000 });
+      }
+      await releaseInput(page);
+      return {
+        name,
+        contactFrame,
+        x: Number(finalSnap.ball.x.toFixed(4)),
+        y: Number(finalSnap.ball.y.toFixed(4)),
+        vx: Number(finalSnap.ball.vx.toFixed(4)),
+        vy: Number(finalSnap.ball.vy.toFixed(4)),
+        p1y: Number(finalSnap.p1.y.toFixed(4)),
+        p1jet: finalSnap.p1.jet,
+        p1suc: finalSnap.p1.suction,
+        p1chg: Number(finalSnap.p1.charge.toFixed(3)),
+        fvxEnd: Number(finalSnap.probes.ballVelX.toFixed(4)),
+        fvyEnd: Number(finalSnap.probes.ballVelY.toFixed(4)),
+        peakFvx: Number(peakFvx.toFixed(4)),
+        minFvx: Number(minFvx.toFixed(4)),
+        peakFvy: Number(peakFvy.toFixed(4)),
+        ke: Number(finalSnap.probes.kineticEnergy.toFixed(4)),
+        maxSpd: Number(finalSnap.probes.maxSpeed.toFixed(4)),
+        rally: finalSnap.rally
+      };
+    }
+
+    const px = rect.left + rect.width * 0.25;
+    const py = rect.top + rect.height * 0.56;
+    const jetBall = { x: 0.72, y: 0.50, vx: -0.58, vy: 0.0, serveTimer: 0 };
+
+    const control = await runScenario("control_no_click", async (p) => { await p.mouse.move(px, py); }, async () => {}, jetBall, 58, ".playwright-cli/cut0-" + "webgpu-attempt" + "-control.png");
+    const leftClick = await runScenario("real_left_click_jet", async (p) => { await p.mouse.move(px, py); await p.mouse.down({ button: "left" }); }, async (p) => { await p.mouse.up({ button: "left" }); }, jetBall, 58, ".playwright-cli/cut0-" + "webgpu-attempt" + "-lclick.png");
+    const keyD = await runScenario("real_keyD_jet", async (p) => { await p.mouse.move(px, py); await p.keyboard.down("KeyD"); }, async (p) => { await p.keyboard.up("KeyD"); }, jetBall, 58, null);
+
+    const sucBall = { x: 0.44, y: 0.42, vx: -0.46, vy: 0.0, serveTimer: 0 };
+    const sucControl = await runScenario("suction_control", async (p) => { await p.mouse.move(px, py); }, async () => {}, sucBall, 40, null);
+    const rightClickSuc = await runScenario("real_right_click_suction", async (p) => { await p.mouse.move(px, py); await p.mouse.down({ button: "right" }); }, async (p) => { await p.mouse.up({ button: "right" }); }, sucBall, 40, ".playwright-cli/cut0-" + "webgpu-attempt" + "-suction.png");
+    const keyASuc = await runScenario("real_keyA_suction", async (p) => { await p.mouse.move(px, py); await p.keyboard.down("KeyA"); }, async (p) => { await p.keyboard.up("KeyA"); }, sucBall, 40, null);
+
+    const summary = {
+      label: "webgpu-attempt",
+      caps,
+      gpuErrors,
+      jetComparison: {
+        control, leftClick, keyD,
+        deltaLClick: {
+          dx: Number((leftClick.x - control.x).toFixed(4)),
+          dy: Number((leftClick.y - control.y).toFixed(4)),
+          dvx: Number((leftClick.vx - control.vx).toFixed(4)),
+          dvy: Number((leftClick.vy - control.vy).toFixed(4)),
+        },
+        deltaKeyD: {
+          dx: Number((keyD.x - control.x).toFixed(4)),
+          dy: Number((keyD.y - control.y).toFixed(4)),
+          dvx: Number((keyD.vx - control.vx).toFixed(4)),
+          dvy: Number((keyD.vy - control.vy).toFixed(4)),
+        }
+      },
+      suctionComparison: {
+        sucControl, rightClickSuc, keyASuc,
+        deltaRightClick: {
+          dx: Number((rightClickSuc.x - sucControl.x).toFixed(4)),
+          dy: Number((rightClickSuc.y - sucControl.y).toFixed(4)),
+          dvx: Number((rightClickSuc.vx - sucControl.vx).toFixed(4)),
+          dvy: Number((rightClickSuc.vy - sucControl.vy).toFixed(4)),
+        },
+        deltaKeyA: {
+          dx: Number((keyASuc.x - sucControl.x).toFixed(4)),
+          dy: Number((keyASuc.y - sucControl.y).toFixed(4)),
+          dvx: Number((keyASuc.vx - sucControl.vx).toFixed(4)),
+          dvy: Number((keyASuc.vy - sucControl.vy).toFixed(4)),
+        }
+      }
+    };
+    return summary;
+  })(page);
+```

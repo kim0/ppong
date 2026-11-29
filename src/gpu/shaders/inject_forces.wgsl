@@ -180,7 +180,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let eCount = min(u.emitterCount, 16u);
   for (var i = 0u; i < eCount; i = i + 1u) {
     let e = emitters[i];
-    if (e.active == 0u) {
+    if (e.isActive == 0u) {
       continue;
     }
     let dE = aspectDelta(uv, e.pos, u.aspect);

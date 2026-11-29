@@ -132,14 +132,167 @@ if (errors.length === 0) {
 
   const tiledShaders = [];
 
-  // Verify entry points, workgroup barriers, & WGSL const-eval invariants across all shaders
+  const WGSL_RESERVED_IDENTIFIERS = [
+    'active',
+    'abstract',
+    'alignas',
+    'alignof',
+    'as',
+    'asm',
+    'asm_fragment',
+    'async',
+    'attribute',
+    'auto',
+    'await',
+    'become',
+    'binding_array',
+    'cast',
+    'catch',
+    'class',
+    'co_await',
+    'co_return',
+    'co_yield',
+    'coherent',
+    'column_major',
+    'common',
+    'compile',
+    'compile_fragment',
+    'concept',
+    'const_cast',
+    'consteval',
+    'constexpr',
+    'constinit',
+    'crate',
+    'debugger',
+    'decltype',
+    'delete',
+    'demote',
+    'demote_to_helper',
+    'do',
+    'dynamic_cast',
+    'enum',
+    'explicit',
+    'export',
+    'extends',
+    'extern',
+    'external',
+    'fallthrough',
+    'filter',
+    'final',
+    'finally',
+    'friend',
+    'from',
+    'fxgroup',
+    'get',
+    'goto',
+    'groupshared',
+    'highp',
+    'impl',
+    'implements',
+    'import',
+    'inline',
+    'instanceof',
+    'interface',
+    'layout',
+    'lowp',
+    'macro',
+    'macro_rules',
+    'match',
+    'mediump',
+    'meta',
+    'mod',
+    'module',
+    'move',
+    'mut',
+    'mutable',
+    'namespace',
+    'new',
+    'nil',
+    'noexcept',
+    'noinline',
+    'nointerpolation',
+    'noperspective',
+    'null',
+    'nullptr',
+    'of',
+    'operator',
+    'package',
+    'packoffset',
+    'partition',
+    'pass',
+    'patch',
+    'pixelfragment',
+    'precise',
+    'precision',
+    'premerge',
+    'priv',
+    'protected',
+    'pub',
+    'public',
+    'readonly',
+    'ref',
+    'regardless',
+    'register',
+    'reinterpret_cast',
+    'require',
+    'resource',
+    'restrict',
+    'self',
+    'set',
+    'shared',
+    'sizeof',
+    'smooth',
+    'snorm',
+    'static',
+    'static_assert',
+    'static_cast',
+    'std',
+    'subroutine',
+    'super',
+    'target',
+    'template',
+    'this',
+    'thread_local',
+    'throw',
+    'trait',
+    'try',
+    'type',
+    'typedef',
+    'typeid',
+    'typename',
+    'typeof',
+    'union',
+    'unless',
+    'unorm',
+    'unsafe',
+    'unsized',
+    'use',
+    'using',
+    'varying',
+    'virtual',
+    'volatile',
+    'wgsl',
+    'where',
+    'with',
+    'writeonly',
+    'yield',
+  ];
+  const reservedRe = new RegExp(`\\b(${WGSL_RESERVED_IDENTIFIERS.join('|')})\\b`, 'g');
+
+  // Verify entry points, workgroup barriers, reserved words, & WGSL const-eval invariants
   for (const file of REQUIRED_SHADERS) {
     const src = fs.readFileSync(path.join(shaderDir, file), 'utf8');
+    const codeNoComments = src.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+
+    let resMatch;
+    while ((resMatch = reservedRe.exec(codeNoComments)) !== null) {
+      errors.push(`${file} uses WGSL reserved keyword "${resMatch[1]}"`);
+    }
 
     // Invariant: WGSL smoothstep(low, high, x) requires low < high (reversed constants fail compilation in Tint)
     const smoothRe = /smoothstep\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,/g;
     let smMatch;
-    while ((smMatch = smoothRe.exec(src)) !== null) {
+    while ((smMatch = smoothRe.exec(codeNoComments)) !== null) {
       const low = Number(smMatch[1]);
       const high = Number(smMatch[2]);
       if (low >= high) {
@@ -148,20 +301,20 @@ if (errors.length === 0) {
     }
 
     // Invariant: Shaders declaring var<workgroup> shared memory must synchronize via workgroupBarrier()
-    if (src.includes('var<workgroup>')) {
+    if (codeNoComments.includes('var<workgroup>')) {
       tiledShaders.push(file);
-      if (!src.includes('workgroupBarrier()')) {
+      if (!codeNoComments.includes('workgroupBarrier()')) {
         errors.push(`${file} uses var<workgroup> shared memory without calling workgroupBarrier()`);
       }
     }
 
     if (file === 'common.wgsl') continue;
     if (file.startsWith('render_')) {
-      if (!src.includes('@vertex') || !src.includes('@fragment')) {
+      if (!codeNoComments.includes('@vertex') || !codeNoComments.includes('@fragment')) {
         errors.push(`${file} must define @vertex and @fragment entry points`);
       }
     } else {
-      if (!src.includes('@compute') || !src.includes('@workgroup_size')) {
+      if (!codeNoComments.includes('@compute') || !codeNoComments.includes('@workgroup_size')) {
         errors.push(`${file} must define @compute and @workgroup_size`);
       }
     }

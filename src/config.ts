@@ -127,6 +127,7 @@ export interface RuntimeBootParams {
   gridOverride: { w: number; h: number } | null;
   jacobiOverride: number | null;
   particlesOverride: number | null;
+  backendOverride: 'auto' | 'canvas';
 }
 
 export function parseRuntimeParams(search: string): RuntimeBootParams {
@@ -177,6 +178,9 @@ export function parseRuntimeParams(search: string): RuntimeBootParams {
       ? particlesRaw
       : null;
 
+  const backendParam = params.get('backend');
+  const backendOverride: 'auto' | 'canvas' = backendParam === 'canvas' ? 'canvas' : 'auto';
+
   return {
     autotest,
     autostart,
@@ -188,6 +192,7 @@ export function parseRuntimeParams(search: string): RuntimeBootParams {
     gridOverride,
     jacobiOverride,
     particlesOverride,
+    backendOverride,
   };
 }
 

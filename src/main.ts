@@ -48,7 +48,8 @@ async function bootstrap(): Promise<void> {
 
   let activeCanvas: HTMLCanvasElement = canvas;
   let fluid: IFluidSimulation;
-  const webgpu = await FluidRenderer.create(activeCanvas, simConfig);
+  const webgpu =
+    boot.backendOverride === 'canvas' ? null : await FluidRenderer.create(activeCanvas, simConfig);
   if (webgpu) {
     fluid = webgpu;
   } else {

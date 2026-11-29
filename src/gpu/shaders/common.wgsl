@@ -35,7 +35,7 @@ struct Emitter {
   mode: u32,
   strength: f32,
   hueOffset: f32,
-  active: u32,
+  isActive: u32,
 };
 
 struct Splat {
