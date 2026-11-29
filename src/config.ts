@@ -59,7 +59,7 @@ export const PALETTE_NAMES: Record<PaletteId, string> = {
 };
 
 export function fluidCouplingForLevel(level: number): number {
-  return 0.35 + Math.max(0, level - 1) * 0.12;
+  return 0.75 + Math.max(0, level - 1) * 0.14;
 }
 
 export function turbulenceScaleForLevel(level: number): number {

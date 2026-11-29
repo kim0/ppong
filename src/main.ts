@@ -464,4 +464,24 @@ async function bootstrap(): Promise<void> {
   scheduleNext();
 }
 
-void bootstrap();
+void bootstrap().catch((err) => {
+  console.error('[Plasma Pong] Bootstrap failed:', err);
+  const hudRoot = document.getElementById('hud-root');
+  if (hudRoot) {
+    hudRoot.innerHTML = '';
+    const box = document.createElement('div');
+    box.className =
+      'fixed inset-0 flex items-center justify-center bg-black text-white p-6 pointer-events-auto';
+    const card = document.createElement('div');
+    card.className = 'max-w-md rounded-xl border border-white/20 bg-white/5 p-5 flex flex-col gap-2';
+    const title = document.createElement('h1');
+    title.className = 'text-base font-bold';
+    title.textContent = 'Plasma Pong could not initialize';
+    const msg = document.createElement('p');
+    msg.className = 'text-xs text-white/75 font-mono break-words';
+    msg.textContent = err instanceof Error ? err.message : String(err);
+    card.append(title, msg);
+    box.appendChild(card);
+    hudRoot.appendChild(box);
+  }
+});

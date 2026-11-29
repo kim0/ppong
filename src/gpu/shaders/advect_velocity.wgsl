@@ -26,7 +26,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let v = velIn[idx];
   let coord = vec2<f32>(gid.xy);
   // Convert normalized arena velocity to grid-cell units
-  let velCells = vec2<f32>(v.x * f32(u.gridSize.x) * 0.25, v.y * f32(u.gridSize.y) * 0.25);
+  let velCells = vec2<f32>(v.x * f32(u.gridSize.x) * 0.42, v.y * f32(u.gridSize.y) * 0.42);
   let prev = coord - u.dt * velCells;
   let advected = sampleVelBilinear(prev) * u.velDissipation;
 

@@ -7,8 +7,6 @@ import {
   SHOCKWAVE_MAX_IMPULSE,
   SHOCKWAVE_MIN_IMPULSE,
   SHOCKWAVE_RADIUS,
-  SUCTION_RADIUS,
-  SUCTION_STRENGTH,
   fluidCouplingForLevel,
 } from '../config';
 import type {BallState, PaddleState, Vec2} from '../types';
@@ -95,7 +93,6 @@ function applyDirectPaddleField(
   ball: BallState,
   paddle: PaddleState,
   facingDir: 1 | -1,
-  dt: number,
   aspect: number,
 ): boolean {
   const nozzleX = paddle.x + facingDir * (paddle.halfWidth + 0.01);
@@ -104,15 +101,7 @@ function applyDirectPaddleField(
   const dist = Math.hypot(dx, dy);
   let shockHit = false;
 
-  // Direct suction pull
-  if (paddle.action.suction > 0.01 && dist < SUCTION_RADIUS && dist > 0.005) {
-    const falloff = 1 - dist / SUCTION_RADIUS;
-    const pull = SUCTION_STRENGTH * falloff * falloff * paddle.action.suction * 0.28;
-    ball.vx += (-dx / dist / aspect) * pull * dt;
-    ball.vy += (-dy / dist) * pull * dt;
-  }
-
-  // Direct shockwave repulsion on blast trigger frame
+  // Direct shockwave repulsion on blast trigger frame (Jet & Vacuum act purely through fluid flow)
   if (paddle.action.blastImpulse > 0.01 && dist < SHOCKWAVE_RADIUS) {
     const nd = Math.max(dist, 0.01);
     const falloff = Math.max(0.25, 1 - dist / SHOCKWAVE_RADIUS);
@@ -163,19 +152,19 @@ export function stepBallPhysics(input: BallStepInput): BallStepEvents {
   const rX = ball.radius / Math.max(0.5, aspect);
 
   for (let s = 0; s < PHYSICS_SUBSTEPS; s++) {
-    // 1. Apply direct paddle suction/shockwave fields on first substep for impulse
+    // 1. Apply direct shockwave blast impulse on trigger frame (Jet & Vacuum couple strictly via fluidVel)
     if (s === 0) {
-      if (applyDirectPaddleField(ball, p1, 1, safeDt, aspect)) {
+      if (applyDirectPaddleField(ball, p1, 1, aspect)) {
         events.shockwaveHit = true;
       }
-      if (applyDirectPaddleField(ball, p2, -1, safeDt, aspect)) {
+      if (applyDirectPaddleField(ball, p2, -1, aspect)) {
         events.shockwaveHit = true;
       }
     }
 
-    // 2. Fluid velocity coupling (converts fluid field velocity into ball acceleration)
-    ball.vx += fluidVx * coupling * subDt * 0.42;
-    ball.vy += fluidVy * coupling * subDt * 0.58;
+    // 2. Fluid velocity coupling (converts sampled fluid current into ball acceleration)
+    ball.vx += fluidVx * coupling * subDt * 0.85;
+    ball.vy += fluidVy * coupling * subDt * 1.05;
 
     sanitizeAndClampBall(ball);
 

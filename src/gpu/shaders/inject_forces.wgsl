@@ -22,37 +22,38 @@ fn applyPaddleForces(
   let nozzlePos = vec2<f32>(paddlePos.x + facingDir * (u.paddleHalfSize.x + 0.012), paddlePos.y);
   let dNozzle = aspectDelta(uv, nozzlePos, u.aspect);
 
-  // 1. Directional Plasma Jet
+  // 1. Directional Plasma Jet — focused hydrodynamic stream with natural edge spread
   if (action.x > 0.01) {
     let along = dNozzle.x * facingDir;
     let perp = dNozzle.y;
-    let yEnvelope = exp(-(perp * perp) / (2.0 * 0.055 * 0.055));
-    let xEnvelope = exp(-((along - 0.025) * (along - 0.025)) / (2.0 * 0.045 * 0.045));
+    let yEnvelope = exp(-(perp * perp) / (2.0 * 0.056 * 0.056));
+    let xEnvelope = exp(-((along - 0.055) * (along - 0.055)) / (2.0 * 0.082 * 0.082));
     let mask = yEnvelope * xEnvelope * action.x;
     if (mask > 0.001) {
-      let swirl = sin(u.time * 9.0 + uv.y * 22.0 + hueOffset * 6.283) * 0.85;
-      let force = vec2<f32>(facingDir * 6.5 * u.turbulenceScale, swirl * 1.45) * mask;
-      *vel += force * u.dt * 2.4;
+      let swirl = sin(u.time * 9.0 + uv.y * 22.0 + hueOffset * 6.283) * 0.55;
+      let spreadY = perp * 26.0 + swirl;
+      let force = vec2<f32>(facingDir * 14.5 * u.turbulenceScale, spreadY * u.turbulenceScale) * mask;
+      *vel += force * u.dt * 3.1;
       let hue = u.time * 0.14 + hueOffset + perp * 1.8;
       let col = paletteColor(hue, u.paletteId);
-      *dye += vec4<f32>(col * (1.75 * mask * u.dt * 12.0), mask * 0.45);
+      *dye += vec4<f32>(col * (1.85 * mask * u.dt * 12.0), mask * 0.45);
     }
   }
 
-  // 2. Vacuum / Suction Sink
+  // 2. Vacuum / Suction Sink — pairs with low-pressure sink term in divergence.wgsl
   if (action.y > 0.01) {
     let dCenter = aspectDelta(uv, nozzlePos, u.aspect);
     let dist = length(dCenter);
-    let radius = 0.34 * u.aspect * 0.65;
+    let radius = 0.54 * u.aspect * 0.65;
     if (dist < radius && dist > 0.004) {
       let falloff = (1.0 - dist / radius);
-      let pull = falloff * falloff * action.y;
+      let pull = (0.35 * falloff + 0.65 * falloff * falloff) * action.y;
       let dirIn = -dCenter / dist;
-      let tangent = vec2<f32>(-dirIn.y, dirIn.x) * facingDir * 0.28;
-      *vel += (dirIn + tangent) * (5.2 * pull * u.dt * 1.9);
+      let tangent = vec2<f32>(-dirIn.y, dirIn.x) * facingDir * 0.34;
+      *vel += (dirIn + tangent) * (9.5 * pull * u.dt * 2.4);
       let hue = u.time * 0.18 + hueOffset + 0.45;
       let col = paletteColor(hue, u.paletteId);
-      *dye += vec4<f32>(col * (0.35 * pull * u.dt * 8.0), pull * 0.18);
+      *dye += vec4<f32>(col * (0.42 * pull * u.dt * 8.0), pull * 0.18);
     }
   }
 
@@ -92,14 +93,15 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let t = u.time;
     let px = uv.x * 6.2831853;
     let py = uv.y * 6.2831853;
-    // Analytical curl of multi-harmonic streamfunction psi -> smooth slow eddies everywhere
+    // Analytical curl of multi-harmonic streamfunction psi -> gentle slow background eddies
+    // Kept calm (~0.16) so player jets and vacuum currents unmistakably dominate the flow
     let curlVx =
       -cos(px * 0.85 + t * 0.34) * sin(py * 0.95 - t * 0.27) * 0.52 +
       cos(px * 1.45 - py * 1.35 + t * 0.44) * 0.34;
     let curlVy =
       -sin(px * 0.85 + t * 0.34) * cos(py * 0.95 - t * 0.27) * 0.48 +
       cos(px * 1.45 - py * 1.35 + t * 0.44) * 0.34;
-    vel += vec2<f32>(curlVx, curlVy) * u.dt * 0.85;
+    vel += vec2<f32>(curlVx, curlVy) * u.dt * 0.18;
 
     // Velvety multi-hue spectral fluid replenishment so almost the entire canvas shimmers
     let wave = 0.5 + 0.5 * sin(px * 1.15 - py * 0.9 + t * 0.38 + sin(py * 1.6 + t * 0.22));

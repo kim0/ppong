@@ -140,4 +140,43 @@ describe('BallPhysics deterministic invariants', () => {
     expect(events.goal).toBe(0);
     expect(ball.vx).toBeGreaterThan(0);
   });
+
+  it('does not apply any direct ball kick for jet or suction when sampled fluid velocity is zero', () => {
+    const start: BallState = {
+      x: 0.24,
+      y: 0.44,
+      vx: -0.5,
+      vy: 0,
+      radius: BALL_RADIUS,
+      serveTimer: 0,
+      serveDir: -1,
+      lastHitBy: 2,
+    };
+    const ballControl: BallState = {...start};
+    const ballJet: BallState = {...start};
+    const ballSuction: BallState = {...start};
+
+    const p1Control = makePaddle(P1_X, 0.56);
+    const p1Jet = makePaddle(P1_X, 0.56);
+    p1Jet.action.jet = 1;
+    const p1Suction = makePaddle(P1_X, 0.56);
+    p1Suction.action.suction = 1;
+    const p2 = makePaddle(P2_X, 0.5);
+
+    for (let i = 0; i < 15; i++) {
+      stepBallPhysics({ball: ballControl, p1: p1Control, p2, fluidVel: {x: 0, y: 0}, level: 1, dt: 1 / 60});
+      stepBallPhysics({ball: ballJet, p1: p1Jet, p2, fluidVel: {x: 0, y: 0}, level: 1, dt: 1 / 60});
+      stepBallPhysics({ball: ballSuction, p1: p1Suction, p2, fluidVel: {x: 0, y: 0}, level: 1, dt: 1 / 60});
+    }
+
+    expect(ballJet.x).toBeCloseTo(ballControl.x, 8);
+    expect(ballJet.y).toBeCloseTo(ballControl.y, 8);
+    expect(ballJet.vx).toBeCloseTo(ballControl.vx, 8);
+    expect(ballJet.vy).toBeCloseTo(ballControl.vy, 8);
+
+    expect(ballSuction.x).toBeCloseTo(ballControl.x, 8);
+    expect(ballSuction.y).toBeCloseTo(ballControl.y, 8);
+    expect(ballSuction.vx).toBeCloseTo(ballControl.vx, 8);
+    expect(ballSuction.vy).toBeCloseTo(ballControl.vy, 8);
+  });
 });

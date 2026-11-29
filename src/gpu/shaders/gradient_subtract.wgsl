@@ -30,15 +30,15 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     v *= 0.85;
   }
 
-  // Paddle interior deflection (only in game mode)
+  // Paddle interior deflection (only in game mode; allow inflow while sucking)
   if (u.sandboxMode == 0u) {
     let uv = (vec2<f32>(gid.xy) + vec2<f32>(0.5, 0.5)) * u.invGridSize;
     let d1 = abs(uv - u.p1Pos);
-    if (d1.x < u.paddleHalfSize.x && d1.y < u.paddleHalfSize.y) {
+    if (d1.x < u.paddleHalfSize.x && d1.y < u.paddleHalfSize.y && u.p1Action.y <= 0.05) {
       v.x = max(0.0, v.x);
     }
     let d2 = abs(uv - u.p2Pos);
-    if (d2.x < u.paddleHalfSize.x && d2.y < u.paddleHalfSize.y) {
+    if (d2.x < u.paddleHalfSize.x && d2.y < u.paddleHalfSize.y && u.p2Action.y <= 0.05) {
       v.x = min(0.0, v.x);
     }
   }

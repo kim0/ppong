@@ -714,13 +714,15 @@ export class FluidRenderer implements IFluidSimulation {
         const px = ux * tau;
         const i = y * w + x;
 
-        // Smooth divergence-free curl-noise swirl field
+        // Smooth gentle divergence-free curl-noise swirl field
         const vx =
-          -Math.cos(px * 0.85) * Math.sin(py * 0.95) * 0.95 +
-          Math.cos(px * 1.45 - py * 1.35) * 0.55;
+          (-Math.cos(px * 0.85) * Math.sin(py * 0.95) * 0.95 +
+            Math.cos(px * 1.45 - py * 1.35) * 0.55) *
+          0.22;
         const vy =
-          -Math.sin(px * 0.85) * Math.cos(py * 0.95) * 0.9 +
-          Math.cos(px * 1.45 - py * 1.35) * 0.55;
+          (-Math.sin(px * 0.85) * Math.cos(py * 0.95) * 0.9 +
+            Math.cos(px * 1.45 - py * 1.35) * 0.55) *
+          0.22;
         velInit[i * 2] = vx;
         velInit[i * 2 + 1] = vy;
 

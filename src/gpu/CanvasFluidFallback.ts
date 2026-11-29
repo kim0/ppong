@@ -191,11 +191,13 @@ export class CanvasFluidFallback implements IFluidSimulation {
         const i = y * w + x;
 
         this.vx[i] =
-          -Math.cos(px * 0.85) * Math.sin(py * 0.95) * 0.95 +
-          Math.cos(px * 1.45 - py * 1.35) * 0.55;
+          (-Math.cos(px * 0.85) * Math.sin(py * 0.95) * 0.95 +
+            Math.cos(px * 1.45 - py * 1.35) * 0.55) *
+          0.22;
         this.vy[i] =
-          -Math.sin(px * 0.85) * Math.cos(py * 0.95) * 0.9 +
-          Math.cos(px * 1.45 - py * 1.35) * 0.55;
+          (-Math.sin(px * 0.85) * Math.cos(py * 0.95) * 0.9 +
+            Math.cos(px * 1.45 - py * 1.35) * 0.55) *
+          0.22;
 
         const wave = 0.5 + 0.5 * Math.sin(px * 1.15 - py * 0.9 + Math.sin(py * 1.6));
         const lum = 0.34 + 0.36 * wave;
@@ -243,31 +245,32 @@ export class CanvasFluidFallback implements IFluidSimulation {
   ): void {
     const w = this.simW;
     const h = this.simH;
-    const nozzleX = posX + facingDir * (u.paddleHalfSize.x + 0.014);
+    const nozzleX = posX + facingDir * (u.paddleHalfSize.x + 0.012);
     const nozzleY = posY;
 
     if (action.jet > 0.01) {
       const col = paletteRgb(u.time * 0.14 + hueOffset, u.paletteId);
-      const minX = Math.max(0, Math.floor((nozzleX - 0.14) * w));
-      const maxX = Math.min(w - 1, Math.ceil((nozzleX + 0.14) * w));
-      const minY = Math.max(0, Math.floor((nozzleY - 0.16) * h));
-      const maxY = Math.min(h - 1, Math.ceil((nozzleY + 0.16) * h));
+      const minX = Math.max(0, Math.floor((nozzleX - 0.24) * w));
+      const maxX = Math.min(w - 1, Math.ceil((nozzleX + 0.24) * w));
+      const minY = Math.max(0, Math.floor((nozzleY - 0.2) * h));
+      const maxY = Math.min(h - 1, Math.ceil((nozzleY + 0.2) * h));
       for (let y = minY; y <= maxY; y++) {
         const uy = (y + 0.5) / h;
         const perp = uy - nozzleY;
-        const yEnv = Math.exp(-(perp * perp) / (2 * 0.055 * 0.055));
-        if (yEnv < 0.005) continue;
+        const yEnv = Math.exp(-(perp * perp) / (2 * 0.056 * 0.056));
+        if (yEnv < 0.002) continue;
         for (let x = minX; x <= maxX; x++) {
           const ux = (x + 0.5) / w;
           const along = (ux - nozzleX) * u.aspect * facingDir;
-          const xEnv = Math.exp(-((along - 0.025) * (along - 0.025)) / (2 * 0.048 * 0.048));
+          const xEnv = Math.exp(-((along - 0.055) * (along - 0.055)) / (2 * 0.082 * 0.082));
           const mask = yEnv * xEnv * action.jet;
-          if (mask < 0.002) continue;
+          if (mask < 0.001) continue;
           const i = y * w + x;
-          const swirl = Math.sin(u.time * 9.0 + uy * 22.0 + hueOffset * 6.283) * 0.85;
-          this.vx[i] += facingDir * 6.5 * u.turbulenceScale * mask * u.dt * 2.5;
-          this.vy[i] += swirl * 1.45 * mask * u.dt * 2.5;
-          const d = 1.35 * mask * u.dt * 11.0;
+          const swirl = Math.sin(u.time * 9.0 + uy * 22.0 + hueOffset * 6.283) * 0.55;
+          const spreadY = perp * 26.0 + swirl;
+          this.vx[i] += facingDir * 14.5 * u.turbulenceScale * mask * u.dt * 3.1;
+          this.vy[i] += spreadY * u.turbulenceScale * mask * u.dt * 3.1;
+          const d = 1.85 * mask * u.dt * 12.0;
           this.dyeR[i] = Math.min(5.0, this.dyeR[i] + col[0] * d);
           this.dyeG[i] = Math.min(5.0, this.dyeG[i] + col[1] * d);
           this.dyeB[i] = Math.min(5.0, this.dyeB[i] + col[2] * d);
@@ -277,7 +280,7 @@ export class CanvasFluidFallback implements IFluidSimulation {
 
     if (action.suction > 0.01) {
       const col = paletteRgb(u.time * 0.18 + hueOffset + 0.45, u.paletteId);
-      const rad = 0.34 * u.aspect * 0.65;
+      const rad = 0.54 * u.aspect * 0.65;
       for (let y = 0; y < h; y++) {
         const uy = (y + 0.5) / h;
         const dy = uy - nozzleY;
@@ -286,15 +289,15 @@ export class CanvasFluidFallback implements IFluidSimulation {
           const ux = (x + 0.5) / w;
           const dx = (ux - nozzleX) * u.aspect;
           const dist = Math.hypot(dx, dy);
-          if (dist < rad && dist > 0.006) {
+          if (dist < rad && dist > 0.004) {
             const f = 1 - dist / rad;
-            const pull = f * f * action.suction;
+            const pull = (0.35 * f + 0.65 * f * f) * action.suction;
             const dirX = -dx / dist;
             const dirY = -dy / dist;
             const i = y * w + x;
-            this.vx[i] += (dirX - dirY * facingDir * 0.28) * 5.2 * pull * u.dt * 1.9;
-            this.vy[i] += (dirY + dirX * facingDir * 0.28) * 5.2 * pull * u.dt * 1.9;
-            const d = 0.28 * pull * u.dt * 8.0;
+            this.vx[i] += (dirX - dirY * facingDir * 0.34) * 9.5 * pull * u.dt * 2.4;
+            this.vy[i] += (dirY + dirX * facingDir * 0.34) * 9.5 * pull * u.dt * 2.4;
+            const d = 0.42 * pull * u.dt * 8.0;
             this.dyeR[i] = Math.min(5.0, this.dyeR[i] + col[0] * d);
             this.dyeG[i] = Math.min(5.0, this.dyeG[i] + col[1] * d);
             this.dyeB[i] = Math.min(5.0, this.dyeB[i] + col[2] * d);
@@ -342,7 +345,7 @@ export class CanvasFluidFallback implements IFluidSimulation {
     if (u.dt > 0) {
       const t = u.time;
       const tau = Math.PI * 2;
-      const velScale = u.dt * 0.85;
+      const velScale = u.dt * 0.18;
       const blend = Math.min(1, u.dt * 1.35);
       for (let y = 0; y < h; y++) {
         const uy = (y + 0.5) / h;
@@ -557,8 +560,8 @@ export class CanvasFluidFallback implements IFluidSimulation {
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const i = y * w + x;
-        const px = x - dt * this.vx[i] * w * 0.25;
-        const py = y - dt * this.vy[i] * h * 0.25;
+        const px = x - dt * this.vx[i] * w * 0.42;
+        const py = y - dt * this.vy[i] * h * 0.42;
         let nvx = this.sampleField(this.vx, px, py) * u.velDissipation;
         let nvy = this.sampleField(this.vy, px, py) * u.velDissipation;
         const mag = Math.hypot(nvx, nvy);
@@ -594,18 +597,38 @@ export class CanvasFluidFallback implements IFluidSimulation {
       }
     }
 
-    // Divergence & warm-start pressure
+    // Divergence & warm-start pressure (with physical vacuum sink terms matching divergence.wgsl)
+    const p1Suck = !u.sandboxMode && u.p1Action.suction > 0.01;
+    const p2Suck = !u.sandboxMode && u.p2Action.suction > 0.01;
+    const p1NozzleX = u.p1Pos.x + (u.paddleHalfSize.x + 0.012);
+    const p2NozzleX = u.p2Pos.x - (u.paddleHalfSize.x + 0.012);
+    const resScale = clamp(180 / Math.max(48, h), 0.5, 3.0);
+    const sinkInvTwoSig2 = 1 / (2 * 0.052 * 0.052);
     for (let y = 1; y < h - 1; y++) {
+      const uy = (y + 0.5) / h;
+      const dy1 = uy - u.p1Pos.y;
+      const dy2 = uy - u.p2Pos.y;
       for (let x = 1; x < w - 1; x++) {
         const i = y * w + x;
-        this.div[i] =
-          0.5 * (this.vx[i + 1] - this.vx[i - 1] + (this.vy[i + w] - this.vy[i - w]));
+        let d = 0.5 * (this.vx[i + 1] - this.vx[i - 1] + (this.vy[i + w] - this.vy[i - w]));
+        if (p1Suck || p2Suck) {
+          const ux = (x + 0.5) / w;
+          if (p1Suck) {
+            const dx1 = (ux - p1NozzleX) * u.aspect;
+            d += 2.6 * resScale * u.p1Action.suction * Math.exp(-(dx1 * dx1 + dy1 * dy1) * sinkInvTwoSig2);
+          }
+          if (p2Suck) {
+            const dx2 = (ux - p2NozzleX) * u.aspect;
+            d += 2.6 * resScale * u.p2Action.suction * Math.exp(-(dx2 * dx2 + dy2 * dy2) * sinkInvTwoSig2);
+          }
+        }
+        this.div[i] = d;
         this.pA[i] *= 0.8;
       }
     }
 
-    // Jacobi iterations (6–8 iterations on CPU keeps software frame times fast)
-    const iters = Math.min(8, Math.max(5, Math.round(this.config.jacobiIters / 3)));
+    // Jacobi iterations (14 iterations on compact CPU grid gives long-range vacuum pressure well)
+    const iters = Math.min(16, Math.max(12, Math.round(this.config.jacobiIters / 2)));
     let src = this.pA;
     let dst = this.pB;
     for (let k = 0; k < iters; k++) {
@@ -638,14 +661,30 @@ export class CanvasFluidFallback implements IFluidSimulation {
       }
     }
 
-    // Advect dye
+    // Advect dye (with gentle core absorption inside active vacuum apertures)
+    const drainInvTwoSig2 = 1 / (2 * 0.036 * 0.036);
     for (let y = 0; y < h; y++) {
+      const uy = (y + 0.5) / h;
+      const dy1 = uy - u.p1Pos.y;
+      const dy2 = uy - u.p2Pos.y;
       for (let x = 0; x < w; x++) {
         const i = y * w + x;
-        const px = x - dt * this.vx[i] * w * 0.25;
-        const py = y - dt * this.vy[i] * h * 0.25;
+        const px = x - dt * this.vx[i] * w * 0.42;
+        const py = y - dt * this.vy[i] * h * 0.42;
         const edge = x === 0 || x === w - 1 ? 0.96 : 1.0;
-        const dec = u.dyeDissipation * edge;
+        let drain = 0;
+        if (p1Suck || p2Suck) {
+          const ux = (x + 0.5) / w;
+          if (p1Suck) {
+            const dx1 = (ux - p1NozzleX) * u.aspect;
+            drain += Math.min(0.28, u.p1Action.suction * Math.exp(-(dx1 * dx1 + dy1 * dy1) * drainInvTwoSig2) * 0.28);
+          }
+          if (p2Suck) {
+            const dx2 = (ux - p2NozzleX) * u.aspect;
+            drain += Math.min(0.28, u.p2Action.suction * Math.exp(-(dx2 * dx2 + dy2 * dy2) * drainInvTwoSig2) * 0.28);
+          }
+        }
+        const dec = u.dyeDissipation * edge * (1 - Math.min(0.45, drain));
         this.dyeRTmp[i] = this.sampleField(this.dyeR, px, py) * dec;
         this.dyeGTmp[i] = this.sampleField(this.dyeG, px, py) * dec;
         this.dyeBTmp[i] = this.sampleField(this.dyeB, px, py) * dec;

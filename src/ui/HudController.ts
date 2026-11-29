@@ -258,7 +258,7 @@ export class HudController {
     const hintLine = el(
       'p',
       'text-xs text-white/65 tracking-wide hud-text-shadow text-center max-w-full truncate',
-      'Mouse Move · Left Click Jet · Right Click Vacuum / Release Blast · F1 Sandbox · Space Pause',
+      'Move: Mouse · Jet: Left-Click or D · Vacuum / Blast: Right-Click or A · F1 Sandbox · Space Pause',
     );
 
     this.titleLayer.append(titleTop, hintLine);
