@@ -1,5 +1,6 @@
 import {TARGET_FPS} from '../config';
 import {computeMetricsFromRgba, emptyProbeData} from './FluidRenderer';
+import {MAX_EMITTERS} from '../types';
 import type {
   CanvasMetrics,
   Emitter,
@@ -478,8 +479,9 @@ export class CanvasFluidFallback implements IFluidSimulation {
       }
     }
 
-    // Persistent Emitters
-    for (let eIdx = 0; eIdx < emitters.length; eIdx++) {
+    // Persistent Emitters (honor u.emitterCount to match inject_forces.wgsl)
+    const emitterCount = Math.min(Math.max(0, u.emitterCount), emitters.length, MAX_EMITTERS);
+    for (let eIdx = 0; eIdx < emitterCount; eIdx++) {
       const e = emitters[eIdx];
       if (!e.active) continue;
       const col = paletteRgb(u.time * 0.14 + e.hueOffset, u.paletteId);
