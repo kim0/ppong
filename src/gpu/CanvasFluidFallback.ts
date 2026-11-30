@@ -259,19 +259,31 @@ export class CanvasFluidFallback implements IFluidSimulation {
       for (let y = minY; y <= maxY; y++) {
         const uy = (y + 0.5) / h;
         const perp = uy - nozzleY;
-        const yEnv = Math.exp(-(perp * perp) / (2 * 0.056 * 0.056));
-        if (yEnv < 0.002) continue;
+        const yEnv = Math.exp(-(perp * perp) / (2 * 0.030 * 0.030));
+        const mouthY = perp / 0.040;
+        if (Math.abs(mouthY) > 4) continue;
         for (let x = minX; x <= maxX; x++) {
           const ux = (x + 0.5) / w;
           const along = (ux - nozzleX) * u.aspect * facingDir;
-          const xEnv = Math.exp(-((along - 0.055) * (along - 0.055)) / (2 * 0.082 * 0.082));
+          const core = along - 0.025;
+          const width = core > 0 ? 0.031 : 0.052;
+          const xEnv = Math.exp(-(core * core) / (2 * width * width));
           const mask = yEnv * xEnv * action.jet;
-          if (mask < 0.001) continue;
+          // Match the near-nozzle drive in inject_forces.wgsl.
+          const mouthX = (along - 0.005) / 0.015;
+          const mouth = Math.exp(-0.5 * (mouthX * mouthX + mouthY * mouthY)) * action.jet;
+          if (mask <= 0.001 && mouth <= 0.0004) continue;
           const i = y * w + x;
           const swirl = Math.sin(u.time * 9.0 + uy * 22.0 + hueOffset * 6.283) * 0.55;
           const spreadY = perp * 26.0 + swirl;
-          this.vx[i] += facingDir * 14.5 * u.turbulenceScale * mask * u.dt * 3.1;
-          this.vy[i] += spreadY * u.turbulenceScale * mask * u.dt * 3.1;
+          const strength = mask * u.dt * u.turbulenceScale;
+          // Match the WebGPU nozzle source. Faster currents pass through without added thrust.
+          const axialSpeed = this.vx[i] * facingDir;
+          const forward = Math.max(0, 2.5 - axialSpeed) * Math.min(1, strength * 38);
+          const mouthKick =
+            Math.max(0, 2.1 - axialSpeed) * Math.min(1, mouth * u.dt * u.turbulenceScale * 108);
+          this.vx[i] += facingDir * Math.max(forward, mouthKick);
+          this.vy[i] += spreadY * strength * 3.1;
           const d = 1.85 * mask * u.dt * 12.0;
           this.dyeR[i] = Math.min(5.0, this.dyeR[i] + col[0] * d);
           this.dyeG[i] = Math.min(5.0, this.dyeG[i] + col[1] * d);

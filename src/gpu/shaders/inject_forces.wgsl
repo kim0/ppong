@@ -26,14 +26,25 @@ fn applyPaddleForces(
   if (action.x > 0.01) {
     let along = dNozzle.x * facingDir;
     let perp = dNozzle.y;
-    let yEnvelope = exp(-(perp * perp) / (2.0 * 0.056 * 0.056));
-    let xEnvelope = exp(-((along - 0.055) * (along - 0.055)) / (2.0 * 0.082 * 0.082));
+    let yEnvelope = exp(-(perp * perp) / (2.0 * 0.030 * 0.030));
+    let core = along - 0.025;
+    let width = select(0.052, 0.031, core > 0.0);
+    let xEnvelope = exp(-(core * core) / (2.0 * width * width));
     let mask = yEnvelope * xEnvelope * action.x;
-    if (mask > 0.001) {
+    // Bring the near-nozzle flow up to speed without increasing the downstream drive.
+    let mouthX = (along - 0.005) / 0.015;
+    let mouthY = perp / 0.040;
+    let mouth = exp(-0.5 * (mouthX * mouthX + mouthY * mouthY)) * action.x;
+    if (mask > 0.001 || mouth > 0.0004) {
       let swirl = sin(u.time * 9.0 + uv.y * 22.0 + hueOffset * 6.283) * 0.55;
       let spreadY = perp * 26.0 + swirl;
-      let force = vec2<f32>(facingDir * 14.5 * u.turbulenceScale, spreadY * u.turbulenceScale) * mask;
-      *vel += force * u.dt * 3.1;
+      let strength = mask * u.dt * u.turbulenceScale;
+      // Add outward momentum near the nozzle without letting a held jet endlessly pile up speed.
+      let axialSpeed = (*vel).x * facingDir;
+      let forward = max(0.0, 2.5 - axialSpeed) * min(1.0, strength * 38.0);
+      let mouthKick = max(0.0, 2.1 - axialSpeed) * min(1.0, mouth * u.dt * u.turbulenceScale * 108.0);
+      (*vel).x += facingDir * max(forward, mouthKick);
+      (*vel).y += spreadY * strength * 3.1;
       let hue = u.time * 0.14 + hueOffset + perp * 1.8;
       let col = paletteColor(hue, u.paletteId);
       *dye += vec4<f32>(col * (1.85 * mask * u.dt * 12.0), mask * 0.45);
