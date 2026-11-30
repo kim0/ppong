@@ -7,6 +7,7 @@ import {
   SHOCKWAVE_MAX_IMPULSE,
   SHOCKWAVE_MIN_IMPULSE,
   SHOCKWAVE_RADIUS,
+  baseBallSpeedForLevel,
   fluidCouplingForLevel,
 } from '../config';
 import type {BallState, PaddleState, Vec2} from '../types';
@@ -160,8 +161,19 @@ export function stepBallPhysics(input: BallStepInput): BallStepEvents {
   const coupling = fluidCouplingForLevel(level) * ballCouplingMult;
   const subDt = safeDt / PHYSICS_SUBSTEPS;
   const rX = ball.radius / Math.max(0.5, aspect);
+  const normalRallySpeed = Math.max(0.8, baseBallSpeedForLevel(level) * 1.25);
+  const surplusRetention = Math.exp((-Math.LN2 * subDt) / 1.5);
 
   for (let s = 0; s < PHYSICS_SUBSTEPS; s++) {
+    // Let only speed above ordinary rally pace decay, before the frame's new impulses.
+    const speed = Math.hypot(ball.vx, ball.vy);
+    if (speed > normalRallySpeed) {
+      const speedAfterDrag = normalRallySpeed + (speed - normalRallySpeed) * surplusRetention;
+      const scale = speedAfterDrag / speed;
+      ball.vx *= scale;
+      ball.vy *= scale;
+    }
+
     // 1. Apply direct shockwave blast impulse on trigger frame (Jet & Vacuum couple strictly via fluidVel)
     if (s === 0) {
       if (applyDirectPaddleField(ball, p1, 1, aspect)) {
