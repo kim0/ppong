@@ -51,8 +51,18 @@ async function bootstrap(): Promise<void> {
 
   let activeCanvas: HTMLCanvasElement = canvas;
   let fluid: IFluidSimulation;
+  let deviceLostMessage: string | null = null;
+  let recoveringBackend = false;
+  let onDeviceLostReady: ((info: {reason: string; message: string}) => void) | null = null;
+  const handleDeviceLost = (info: {reason: string; message: string}): void => {
+    const detail = info.message ? `${info.reason}: ${info.message}` : info.reason || 'unknown';
+    deviceLostMessage = detail;
+    onDeviceLostReady?.(info);
+  };
   const webgpu =
-    boot.backendOverride === 'canvas' ? null : await FluidRenderer.create(activeCanvas, simConfig);
+    boot.backendOverride === 'canvas'
+      ? null
+      : await FluidRenderer.create(activeCanvas, simConfig, handleDeviceLost);
   if (webgpu) {
     fluid = webgpu;
   } else {
@@ -127,6 +137,7 @@ async function bootstrap(): Promise<void> {
       audio.setMusicActive(true);
     },
     onTogglePause: () => {
+      if (deviceLostMessage !== null) return;
       game.togglePause();
       if (game.mode === 'paused') {
         audio.silenceLoops();
@@ -307,7 +318,75 @@ async function bootstrap(): Promise<void> {
       fluid.clearFluid();
       game.sandbox.clearEmitters();
     },
+    onRestartWebGpu: () => {
+      void recoverRenderer(false);
+    },
+    onFallbackCanvas: () => {
+      void recoverRenderer(true);
+    },
   });
+
+  const recoverRenderer = async (preferCanvas: boolean): Promise<void> => {
+    if (recoveringBackend) return;
+    recoveringBackend = true;
+    try {
+      const prevCfg = fluid.getConfig();
+      const targetSubMode = game.subMode;
+      const targetMode = game.mode === 'sandbox' ? 'sandbox' : 'playing';
+      fluid.destroy();
+
+      const freshCanvas = activeCanvas.cloneNode(false) as HTMLCanvasElement;
+      activeCanvas.replaceWith(freshCanvas);
+      activeCanvas = freshCanvas;
+      input.rebindCanvas(activeCanvas);
+
+      if (preferCanvas) {
+        fluid = new CanvasFluidFallback(activeCanvas, prevCfg);
+      } else {
+        const nextWebGpu = await FluidRenderer.create(activeCanvas, prevCfg, handleDeviceLost);
+        if (!nextWebGpu) {
+          deviceLostMessage = 'WebGPU restart unavailable. Choose Canvas Fallback to continue.';
+          renderHud();
+          return;
+        }
+        fluid = nextWebGpu;
+      }
+
+      updateCanvasSize();
+      deviceLostMessage = null;
+      pendingGuardrailPatch = null;
+      perf.reset();
+      input.resetForReplay();
+      fluid.clearFluid(true);
+      game.reset({
+        seed: boot.seed,
+        mode: targetMode,
+        subMode: targetSubMode,
+        level: 1,
+        resetClock: true,
+      });
+      if (targetMode === 'sandbox' && game.sandbox.getEmitters().length === 0) {
+        game.sandbox.seedShowcaseEmitters();
+      }
+      audio.setLevel(1);
+      audio.setSandboxMode(targetMode === 'sandbox');
+      audio.setMusicActive(true);
+      lastTs = performance.now();
+      renderHud();
+    } finally {
+      recoveringBackend = false;
+    }
+  };
+
+  onDeviceLostReady = () => {
+    input.clearHeld();
+    audio.silenceLoops();
+    audio.setMusicActive(false);
+    if (game.mode === 'playing') {
+      game.setMode('paused');
+    }
+    renderHud();
+  };
 
   const touchOverlay = new TouchOverlay(hudRoot, {
     onSplitZone: (zone, active, cancelled) => input.setSplitZoneState(zone, active, cancelled),
@@ -336,6 +415,7 @@ async function bootstrap(): Promise<void> {
       lastRunStats: game.lastRunStats,
       showPerf,
       perfReport: showPerf ? perf.getReport(fluid.getCapabilities(), cfg) : null,
+      deviceLostMessage,
     });
     touchOverlay.update(game.mode, game.subMode, input.getControlScheme());
   };
@@ -495,7 +575,7 @@ async function bootstrap(): Promise<void> {
     lastTs = now;
     const clampedDt = Math.min(Math.max(rawDt, MIN_FRAME_DT), MAX_FRAME_DT);
 
-    const frozenState = game.mode === 'paused' || game.mode === 'gameover';
+    const frozenState = game.mode === 'paused' || game.mode === 'gameover' || deviceLostMessage !== null;
     const needsFrozenRedraw = frozenState && lastRenderedMode !== game.mode;
 
     if (!manualPaused && !steppingLock && !frameInFlight && (!frozenState || needsFrozenRedraw)) {

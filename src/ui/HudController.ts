@@ -25,6 +25,8 @@ export interface HudCallbacks {
   onSelectSandboxTool: (tool: SandboxTool) => void;
   onUpdateSimSlider: (field: 'vorticityStrength' | 'dyeDissipation', value: number) => void;
   onClearFluid: () => void;
+  onRestartWebGpu: () => void;
+  onFallbackCanvas: () => void;
 }
 
 export interface HudViewState {
@@ -48,6 +50,7 @@ export interface HudViewState {
   lastRunStats: RunStats | null;
   showPerf: boolean;
   perfReport: PerfReport | null;
+  deviceLostMessage: string | null;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -204,6 +207,9 @@ export class HudController {
   private gameOverModal: HTMLDivElement;
   private gameOverTitleEl: HTMLHeadingElement;
   private gameOverStatsEl: HTMLDivElement;
+
+  private deviceLostModal: HTMLDivElement;
+  private deviceLostDetailEl: HTMLParagraphElement;
 
   private sandboxBar: HTMLDivElement;
   private sandboxBody: HTMLDivElement;
@@ -584,6 +590,52 @@ export class HudController {
       this.perfPassesEl,
     );
 
+    // 7. WEBGPU DEVICE-LOST RECOVERY MODAL
+    this.deviceLostModal = el(
+      'div',
+      'hidden fixed inset-0 z-30 flex items-center justify-center bg-black/80 pointer-events-auto p-4',
+    );
+    this.deviceLostModal.dataset.testid = 'device-lost-modal';
+    const lostCard = el(
+      'div',
+      'w-full max-w-sm rounded-xl bg-[#090a0f] border border-white/20 p-6 flex flex-col gap-4',
+    );
+    lostCard.setAttribute('role', 'dialog');
+    lostCard.setAttribute('aria-label', 'WebGPU Context Lost');
+    const lostTitle = el('h2', 'text-lg font-bold tracking-wide text-white', 'WebGPU Context Lost');
+    const lostLead = el(
+      'p',
+      'text-xs text-white/75 leading-relaxed',
+      'The graphics device stopped and the rally was paused. Choose how to restart.',
+    );
+    this.deviceLostDetailEl = el('p', 'text-[11px] font-mono text-white/60 break-words', '');
+    const lostActions = el('div', 'flex flex-col gap-2');
+    const restartGpuBtn = el(
+      'button',
+      'w-full py-2.5 px-4 rounded-lg bg-white text-black font-bold text-sm hover:bg-neutral-200',
+      'Restart WebGPU',
+    );
+    restartGpuBtn.type = 'button';
+    restartGpuBtn.dataset.action = 'restart-webgpu';
+    restartGpuBtn.addEventListener('click', (e) => {
+      (e.currentTarget as HTMLButtonElement).blur();
+      this.cb.onRestartWebGpu();
+    });
+    const fallbackCanvasBtn = el(
+      'button',
+      'w-full py-2.5 px-4 rounded-lg bg-white/10 text-white font-medium text-sm hover:bg-white/20',
+      'Use Canvas Fallback',
+    );
+    fallbackCanvasBtn.type = 'button';
+    fallbackCanvasBtn.dataset.action = 'fallback-canvas';
+    fallbackCanvasBtn.addEventListener('click', (e) => {
+      (e.currentTarget as HTMLButtonElement).blur();
+      this.cb.onFallbackCanvas();
+    });
+    lostActions.append(restartGpuBtn, fallbackCanvasBtn);
+    lostCard.append(lostTitle, lostLead, this.deviceLostDetailEl, lostActions);
+    this.deviceLostModal.appendChild(lostCard);
+
     this.root.append(
       this.titleLayer,
       this.playBar,
@@ -591,6 +643,7 @@ export class HudController {
       this.levelToastEl,
       this.pauseModal,
       this.gameOverModal,
+      this.deviceLostModal,
       this.sandboxBar,
       this.perfOverlay,
     );
@@ -703,6 +756,7 @@ export class HudController {
       state.emitterCount,
       Math.round(state.simConfig.vorticityStrength),
       state.simConfig.dyeDissipation.toFixed(3),
+      state.deviceLostMessage ?? '',
     ].join('|');
     if (key === this.lastKey) return;
     this.lastKey = key;
@@ -714,7 +768,10 @@ export class HudController {
     const p1BlastLabel = state.subMode === '2p' ? 'P1 Blast' : 'Blast';
     this.p1Blast.title.textContent = p1BlastLabel;
     this.p1Blast.meter.setAttribute('aria-label', p1BlastLabel);
-    this.pauseModal.classList.toggle('hidden', state.mode !== 'paused');
+    const lost = state.deviceLostMessage !== null;
+    this.deviceLostModal.classList.toggle('hidden', !lost);
+    this.deviceLostDetailEl.textContent = state.deviceLostMessage ?? '';
+    this.pauseModal.classList.toggle('hidden', lost || state.mode !== 'paused');
     this.gameOverModal.classList.toggle('hidden', state.mode !== 'gameover');
     this.sandboxBar.classList.toggle('hidden', state.mode !== 'sandbox');
 

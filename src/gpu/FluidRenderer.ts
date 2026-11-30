@@ -226,10 +226,13 @@ export class FluidRenderer implements IFluidSimulation {
 
   private lastUniforms: SimUniformsData | null = null;
   private destroyed = false;
+  private deviceLost = false;
+  private onDeviceLost?: (info: {reason: string; message: string}) => void;
 
   static async create(
     canvas: HTMLCanvasElement,
     config: RuntimeSimConfig,
+    onDeviceLost?: (info: {reason: string; message: string}) => void,
   ): Promise<FluidRenderer | null> {
     if (typeof navigator === 'undefined' || !navigator.gpu) {
       return null;
@@ -304,7 +307,7 @@ export class FluidRenderer implements IFluidSimulation {
     };
 
     const format = navigator.gpu.getPreferredCanvasFormat();
-    const renderer = new FluidRenderer(canvas, device, context, format, config, capabilities);
+    const renderer = new FluidRenderer(canvas, device, context, format, config, capabilities, onDeviceLost);
 
     const ok = await renderer.init();
     if (!ok) {
@@ -321,6 +324,7 @@ export class FluidRenderer implements IFluidSimulation {
     format: GPUTextureFormat,
     config: RuntimeSimConfig,
     capabilities: GpuCapabilities,
+    onDeviceLost?: (info: {reason: string; message: string}) => void,
   ) {
     this.canvas = canvas;
     this.device = device;
@@ -329,6 +333,7 @@ export class FluidRenderer implements IFluidSimulation {
     this.config = {...config};
     this.capabilities = capabilities;
     this.gpuTimestampSupported = capabilities.timestampQuery;
+    this.onDeviceLost = onDeviceLost;
 
     this.device.addEventListener('uncapturederror', (event: Event) => {
       const gpuEvent = event as GPUUncapturedErrorEvent;
@@ -340,13 +345,14 @@ export class FluidRenderer implements IFluidSimulation {
     });
 
     void this.device.lost.then((info) => {
-      if (!this.destroyed) {
-        this.errors.push({
-          frame: this.frameIndex,
-          type: 'device-lost',
-          message: `${info.reason}: ${info.message}`,
-        });
-      }
+      if (this.destroyed || this.deviceLost) return;
+      this.deviceLost = true;
+      this.errors.push({
+        frame: this.frameIndex,
+        type: 'device-lost',
+        message: `${info.reason}: ${info.message}`,
+      });
+      this.onDeviceLost?.({reason: info.reason, message: info.message});
     });
   }
 
@@ -817,7 +823,7 @@ export class FluidRenderer implements IFluidSimulation {
     emitters: readonly Emitter[],
     syncReadback = false,
   ): Promise<ProbeData> {
-    if (this.destroyed) return this.latestProbes;
+    if (this.destroyed || this.deviceLost) return this.latestProbes;
 
     const u: SimUniformsData = {
       ...uniforms,

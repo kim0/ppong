@@ -112,6 +112,18 @@ export class InputManager {
     }
   }
 
+  rebindCanvas(canvas: HTMLCanvasElement): void {
+    if (this.canvas === canvas) return;
+    this.canvas.removeEventListener('pointerdown', this.boundPointerDown);
+    this.canvas.removeEventListener('contextmenu', this.boundContextMenu);
+    this.resizeObserver?.unobserve(this.canvas);
+    this.canvas = canvas;
+    this.rect = canvas.getBoundingClientRect();
+    this.canvas.addEventListener('pointerdown', this.boundPointerDown);
+    this.canvas.addEventListener('contextmenu', this.boundContextMenu);
+    this.resizeObserver?.observe(this.canvas);
+  }
+
   setControlScheme(scheme: ControlScheme): void {
     this.scheme = scheme;
     this.clearHeld();
