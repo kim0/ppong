@@ -1,3 +1,4 @@
+import {fluidCouplingForLevel} from '../../src/config';
 import fc from 'fast-check';
 import {describe, expect, it} from 'vitest';
 import {
@@ -10,7 +11,7 @@ import {
   PADDLE_HALF_H,
   PADDLE_HALF_W,
 } from '../../src/config';
-import {stepBallPhysics} from '../../src/game/BallPhysics';
+import {BALL_FLUID_COUPLING_MULTIPLIER, stepBallPhysics} from '../../src/game/BallPhysics';
 import type {BallState, PaddleState} from '../../src/types';
 
 function makePaddle(x: number, y = 0.5): PaddleState {
@@ -178,5 +179,38 @@ describe('BallPhysics deterministic invariants', () => {
     expect(ballSuction.y).toBeCloseTo(ballControl.y, 8);
     expect(ballSuction.vx).toBeCloseTo(ballControl.vx, 8);
     expect(ballSuction.vy).toBeCloseTo(ballControl.vy, 8);
+  });
+
+  it('keeps BALL_FLUID_COUPLING_MULTIPLIER at 1.0, BALL_RADIUS at 0.014, and fluidCouplingForLevel(1) at 0.75 for AI', () => {
+    expect(BALL_FLUID_COUPLING_MULTIPLIER).toBe(1.0);
+    expect(BALL_RADIUS).toBe(0.014);
+    expect(fluidCouplingForLevel(1)).toBe(0.75);
+
+    const p1 = makePaddle(P1_X, 0.5);
+    const p2 = makePaddle(P2_X, 0.5);
+    const ballDefault = {x: 0.5, y: 0.5, vx: 0.58, vy: 0, radius: BALL_RADIUS, serveTimer: 0, lastHitBy: 0 as const, serveDir: 1 as const};
+    const ballSofter = {x: 0.5, y: 0.5, vx: 0.58, vy: 0, radius: BALL_RADIUS, serveTimer: 0, lastHitBy: 0 as const, serveDir: 1 as const};
+
+    stepBallPhysics({
+      ball: ballDefault,
+      p1,
+      p2,
+      fluidVel: {x: 0, y: 3.0},
+      level: 1,
+      dt: 1 / 60,
+      ballCouplingMultiplier: 1.0,
+    });
+    stepBallPhysics({
+      ball: ballSofter,
+      p1,
+      p2,
+      fluidVel: {x: 0, y: 3.0},
+      level: 1,
+      dt: 1 / 60,
+      ballCouplingMultiplier: 0.833333,
+    });
+
+    expect(ballSofter.vy).toBeLessThan(ballDefault.vy);
+    expect(fluidCouplingForLevel(1)).toBe(0.75);
   });
 });

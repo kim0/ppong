@@ -251,6 +251,11 @@ async function startStaticServer(dir: string): Promise<{url: string; stop: () =>
     const rawUrl = req.url ?? '/';
     const pathname = rawUrl.split('?')[0] ?? '/';
     let relPath = decodeURIComponent(pathname);
+    if (relPath === '/favicon.ico') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
     if (relPath === '/' || relPath === '') relPath = '/index.html';
     const safePath = path.normalize(relPath).replace(/^(\.\.[/\\])+/, '');
     const fullPath = path.join(dir, safePath);
@@ -264,14 +269,15 @@ async function startStaticServer(dir: string): Promise<{url: string; stop: () =>
     fs.createReadStream(fullPath).pipe(res);
   });
 
+  const host = process.env.SHOT_LAB_HOST || '127.0.0.1';
   await new Promise<void>((resolve) => {
-    server.listen(0, '127.0.0.1', () => resolve());
+    server.listen(0, host, () => resolve());
   });
   const addr = server.address();
   const port = typeof addr === 'object' && addr ? addr.port : 0;
 
   return {
-    url: `http://127.0.0.1:${port}`,
+    url: `http://${host}:${port}`,
     stop: () => server.close(),
   };
 }
@@ -287,12 +293,30 @@ function buildLabDist(rootDir: string): void {
   }
 }
 
-function launchBrowser(chromium: PwChromium, requestedBackend: 'webgpu' | 'canvas'): Promise<PwBrowser> {
+function launchBrowser(
+  chromium: PwChromium,
+  requestedBackend: 'webgpu' | 'canvas',
+  baseUrl?: string,
+): Promise<PwBrowser> {
+  const envChrome = process.env.SHOT_LAB_CHROMIUM_PATH;
   const headlessShell = '/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell';
+  const sysChromium = '/usr/bin/chromium';
   const swiftIcd = '/ms-playwright/chrome-headless-shell-linux64/vk_swiftshader_icd.json';
-  const hasShell = fs.existsSync(headlessShell);
+  const executablePath =
+    envChrome && fs.existsSync(envChrome)
+      ? envChrome
+      : fs.existsSync(headlessShell)
+        ? headlessShell
+        : fs.existsSync(sysChromium)
+          ? sysChromium
+          : undefined;
   if (requestedBackend === 'webgpu' && fs.existsSync(swiftIcd)) {
     process.env.VK_ICD_FILENAMES = swiftIcd;
+  }
+
+  const extraOriginArgs: string[] = [];
+  if (baseUrl && !baseUrl.includes('127.0.0.1') && !baseUrl.includes('localhost')) {
+    extraOriginArgs.push('--no-proxy-server', `--unsafely-treat-insecure-origin-as-secure=${baseUrl}`);
   }
 
   const args =
@@ -305,13 +329,16 @@ function launchBrowser(chromium: PwChromium, requestedBackend: 'webgpu' | 'canva
           '--use-gl=angle',
           '--use-angle=swiftshader',
           '--enable-unsafe-swiftshader',
+          '--disable-gpu-sandbox',
+          '--disable-dev-shm-usage',
           '--no-sandbox',
+          ...extraOriginArgs,
         ]
-      : ['--no-sandbox'];
+      : ['--no-sandbox', '--disable-dev-shm-usage', ...extraOriginArgs];
 
   return chromium.launch({
     headless: true,
-    executablePath: hasShell ? headlessShell : undefined,
+    executablePath,
     args,
   });
 }
@@ -1458,7 +1485,7 @@ async function runBallReadabilityScenario(
 
           const coreCenterLuma = lumaAt(cx, cy);
 
-          // Sample 36 radial directions around the ball perimeter; for each angle find the darkest pixel in [br + 0.5, br + 4.5]
+          // Sample 36 radial directions around the ball perimeter; for each angle find the brightest outline pixel in [br - 1.5, br + 3.5]
           const angles = 36;
           let darkAngles = 0;
           let minL = 1;
@@ -1471,12 +1498,12 @@ async function runBallReadabilityScenario(
             const ang = (k / angles) * Math.PI * 2;
             const dx = Math.cos(ang);
             const dy = Math.sin(ang);
-            let bestRingLuma = 1;
-            for (let dr = 0.5; dr <= 4.5; dr += 0.5) {
+            let bestRingLuma = 0;
+            for (let dr = -1.5; dr <= 3.5; dr += 0.5) {
               const l = lumaAt(cx + dx * (br + dr), cy + dy * (br + dr));
-              if (l < bestRingLuma) bestRingLuma = l;
+              if (l > bestRingLuma) bestRingLuma = l;
             }
-            if (bestRingLuma <= 0.18) darkAngles++;
+            if (bestRingLuma >= 0.82) darkAngles++;
             if (bestRingLuma < minL) minL = bestRingLuma;
             if (bestRingLuma > maxL) maxL = bestRingLuma;
             sumL += bestRingLuma;
@@ -1531,14 +1558,14 @@ async function runBallReadabilityScenario(
       status = 'FAIL';
       reasons.push(`${name}: runtime or GPU error during ball readability capture.`);
     }
-    if (c.audit.coreCenterLuma < 0.92) {
+    if (c.audit.coreCenterLuma > 0.08) {
       status = 'FAIL';
-      reasons.push(`${name}: ball white core dim (${c.audit.coreCenterLuma})`);
+      reasons.push(`${name}: ball dark core not opaque dark (${c.audit.coreCenterLuma})`);
     }
-    if (c.audit.ringContinuousRatio < 0.95 || c.audit.ringMaxLuma > 0.22) {
+    if (c.audit.ringContinuousRatio < 0.95 || c.audit.ringMinLuma < 0.78) {
       status = 'FAIL';
       reasons.push(
-        `${name}: dark outline not continuous (darkAngles=${c.audit.ringDarkAngles}/${c.audit.ringSampleCount}, maxRingLuma=${c.audit.ringMaxLuma})`,
+        `${name}: bright outline not continuous (brightAngles=${c.audit.ringDarkAngles}/${c.audit.ringSampleCount}, minRingLuma=${c.audit.ringMinLuma})`,
       );
     }
   }
@@ -1615,7 +1642,7 @@ async function main(): Promise<void> {
 
   try {
     for (const backend of backends) {
-      const browser = await launchBrowser(chromium, backend);
+      const browser = await launchBrowser(chromium, backend, server.url);
       activeBrowser = browser;
       try {
         for (const sc of scenarios) {
