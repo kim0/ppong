@@ -108,8 +108,11 @@ export class PerfTracker {
     }
     const sorted = this.frameTimes.toSortedArray();
     const p95 = percentile(sorted, 0.95);
-    // Desktop WebGPU targets 120Hz (8.33ms budget); mobile/CPU fallback targets 60Hz (16.67ms)
-    const budgetMs = backend === 'webgpu' && !isMobile ? 9.2 : 18.5;
+    // Use the 60Hz frame-interval budget (16.67ms + jitter margin) so healthy 60Hz displays
+    // never falsely trigger a downgrade from raw rAF pacing.
+    void backend;
+    void isMobile;
+    const budgetMs = 18.5;
     if (p95 > budgetMs) {
       this.slowConsecutiveFrames++;
     } else {

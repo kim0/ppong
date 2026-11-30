@@ -681,17 +681,26 @@ export class FluidRenderer implements IFluidSimulation {
     }
   }
 
+  private recreateParticleBuffer(): void {
+    this.particlesBuf?.destroy();
+    const storageUsage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
+    this.particlesBuf = this.device.createBuffer({
+      label: 'particles',
+      size: this.config.particles * PARTICLE_STRIDE_BYTES,
+      usage: storageUsage,
+    });
+    this.rebuildBindGroups();
+  }
+
   updateConfig(partial: Partial<RuntimeSimConfig>): void {
     const prevW = this.config.gridW;
     const prevH = this.config.gridH;
     const prevParticles = this.config.particles;
     this.config = {...this.config, ...partial};
-    if (
-      this.config.gridW !== prevW ||
-      this.config.gridH !== prevH ||
-      this.config.particles !== prevParticles
-    ) {
+    if (this.config.gridW !== prevW || this.config.gridH !== prevH) {
       this.createGridResources();
+    } else if (this.config.particles !== prevParticles) {
+      this.recreateParticleBuffer();
     }
   }
 

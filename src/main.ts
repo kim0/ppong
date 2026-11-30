@@ -75,6 +75,13 @@ async function bootstrap(): Promise<void> {
   let showPerf = boot.showPerf;
   let manualPaused = autotestActive;
   let steppingLock = false;
+  let pendingGuardrailPatch: Partial<RuntimeSimConfig> | null = null;
+  const applyPendingGuardrail = (): void => {
+    if (!pendingGuardrailPatch) return;
+    fluid.updateConfig(pendingGuardrailPatch);
+    pendingGuardrailPatch = null;
+    perf.reset();
+  };
 
   const game = new GameEngine(boot.seed);
   if (__PLASMA_LAB_BRIDGE__ && boot.ballCouplingMultOverride !== null) {
@@ -175,6 +182,9 @@ async function bootstrap(): Promise<void> {
     onGoal2P: () => audio.playLevelUp(game.level),
     onModeChange: (mode) => {
       audio.setSandboxMode(mode === 'sandbox');
+      if (mode !== 'playing') {
+        applyPendingGuardrail();
+      }
       if (mode === 'paused' || mode === 'gameover' || mode === 'title') {
         audio.silenceLoops();
       }
@@ -364,7 +374,10 @@ async function bootstrap(): Promise<void> {
     perf.record(effectiveFrameMs, cpuStepMs, fluid.getLastGpuPassTimings());
     const guardrailPatch = perf.evaluateGuardrail(cfg, fluid.backend, mobile);
     if (guardrailPatch) {
-      fluid.updateConfig(guardrailPatch);
+      pendingGuardrailPatch = guardrailPatch;
+    }
+    if (pendingGuardrailPatch && game.mode !== 'playing') {
+      applyPendingGuardrail();
     }
 
     renderHud();
