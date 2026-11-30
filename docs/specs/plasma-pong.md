@@ -1,6 +1,6 @@
 # Plasma Pong: product and verification spec
 
-Status: v3 design contract. The alpha review established the cut order in §6. The alpha is a reference implementation, not proof that the requirements below pass. “Plasma Pong” is a working reference to Stephen Taylor's game, not a cleared commercial title.
+Status: v4 design contract. The current Classic baseline is recorded in §1; the remaining goals and the alpha review record are not release evidence. “Plasma Pong” is a working reference to Stephen Taylor's game, not a cleared commercial title.
 
 ## 1. The experience
 
@@ -13,10 +13,18 @@ Make a fluid-physics arcade game that is faithful, visually pleasing, and perfor
 
 Reference playtest: a jet bends a center serve; a vacuum capture becomes a charged return; a prepared cross-current beats a straight shot. Give each a no-ability control case and a clear visual signal. Tune the curve, charge, and pacing against this set before adding modes.
 
+### Current Classic baseline
+
+Recorded against [`7c2ddaf`](https://github.com/kim0/ppong/commit/7c2ddaf701f3f832ca3407fb3379881af8d3cadd). These are current tuning choices, not claims about the original game's exact constants.
+
+- **Jet:** The paddle drives fluid outward near its nozzle. A well-aimed jet bends a ball; a miss should leave it alone. There is no direct jet kick to the ball. Hold and release the same shot to distinguish fresh acceleration in the moving plasma from momentum the ball already carries. A wider-jet trial reduced the measured midcourt push but felt little different in play; it is not part of this baseline.
+- **Suction and blast:** Hold A or the right mouse button to pull and charge, even with no ball nearby. Full charge takes about 1.7 seconds. A deliberate release at 30% charge or above spends the available charge once; partial charges above that threshold give softer blasts. The spent meter fades over about two seconds at full charge and does not supply another blast. A new hold can start immediately from empty. No instant Q blast or long cooldown in Classic; cancellation never fires.
+- **Ball pace and visibility:** Gentle Drag leaves ordinary rally speed alone and eases only surplus speed back toward rally pace (1.5-second half-life, with a level-adjusted threshold starting at 0.8 court widths/s). It keeps the ball's direction. Use an opaque dark core for white plasma and goal flashes, with a thin bright ring for dark court visibility, on both WebGPU and Canvas.
+- **Tuning evidence:** Arcade is ordinary play. Seeded Shot Lab practice resets the same starting shot for comparisons. Use the same scene and inputs to compare no jet, short tap, held jet, release and coast, and off-axis miss. Check a near save, an open-court bend, a long jet ride, a quiet rally, and a blast return on both actual backends. Record software WebGPU separately from hardware. Keep the lab, writable debug bridge, and experimental settings out of the public build. Promote changes only when the difference matters in play.
+
 ## 2. Make trackpad play obvious; prototype portrait separately
 
 Laptop default hint: steer with the trackpad, hold D to jet, hold A to charge vacuum, deliberately release A to blast. Mouse buttons are optional shortcuts. Show the hint at first play without blocking the rally. One real-input check must steer and use both abilities without a secondary click.
-
 
 For phone portrait, prototype a top/bottom court. Your horizontal paddle is at the bottom; the AI is at the top. The ball travels mostly up/down, reflecting off the left/right side walls and scoring only beyond a top/bottom goal. Rotate the whole logical court, including velocity vectors, ability directions, goals, AI viewpoints and aiming. Keep Classic rules, 120 Hz tick, proportions and speed in court units; transform input, rendering and flow consistently. Do not infer court dimensions from CSS aspect ratio. Letterbox or use spare space for controls. Keep separate local records until the inputs prove comparable.
 
@@ -44,7 +52,7 @@ Record the exact commit, command, device/browser/backend, scenario, and outcome.
 | Hardware perf | Record a warmed, fixed active-rally scenario on one desktop plus representative iOS and Android phones. Separate live frame intervals, missed frames and CPU work from diagnostic stepped simulation timings. Aim for p95 around 16.7 ms at 60 Hz on the declared supported profile; 8.33 ms at 120 Hz is a stretch on eligible hardware. Record several minutes of sustained play and quality changes. Compare like-for-like on baseline and candidate; investigate >10% regression before promotion. Software rendering is smoke, never hardware certification. |
 | Feel | First-time players complete an intentional bend, understand why they missed, and knowingly choose to rematch. A replay from the last failed build or a forced debug goal cannot stand in for this. |
 
-Apply Cursor Pstack pragmatically: experience before architecture, one observable change per small cut, red before green when you have a defect, real-artifact proof, and independent evidence review. The required order is in §6. No feature earns a pass from a debug-only substitute, and no public launch is part of this plan.
+Apply Cursor Pstack pragmatically: experience before architecture, one observable change per small cut, red before green when you have a defect, real-artifact proof, and independent evidence review. The required order is in §6. No feature earns a pass from a debug-only substitute. The manual GitHub Pages workflow builds and publishes the browser preview; it does not establish full release readiness or authorize a commercial launch.
 
 ## 5. Commercial experiment after the rally works
 
@@ -60,7 +68,7 @@ Pin a compatible browser runner and serve a fresh production build. Identify the
 
 The first behavioral test is a paired rally: same court/profile, incoming ball, initial fluid and paddle setup; hold real left mouse in one run, and follow identical pointer movement without clicking in the other. Measure ball position/velocity at a fixed pre-contact checkpoint, or whether it crosses a reachable target before contact. Keep a near aligned shot and a nearby miss as controls. The test may arrange the initial scene, but must use actual input and never inject a splat, directly set a jet action, move the ball after the shot starts, or count paddle contact as success. Record the active ability, local velocity probe around the ball, trajectory/target result, and a short visible before/after. Exercise WebGPU and forced Canvas separately. Then repeat with D to cover a trackpad-friendly path. Preset the acceptance threshold before tuning; an effect that is only detectable in logs fails the real-player witness.
 
-The current [coupling test](https://github.com/kim0/ppong/blob/e0cbf11e7598c4ed7dd6487944b14317fe47a01c/tests/e2e/gameplay-coupling.spec.ts#L12-L21) injects fluid beside the ball. The [visual flare](https://github.com/kim0/ppong/blob/e0cbf11e7598c4ed7dd6487944b14317fe47a01c/src/gpu/shaders/render_fluid.wgsl#L82-L91) and [physical nozzle forcing](https://github.com/kim0/ppong/blob/e0cbf11e7598c4ed7dd6487944b14317fe47a01c/src/gpu/shaders/inject_forces.wgsl#L22-L38) are separate. A reported visible jet with no useful ball movement is a blocker; the exact failing backend/cause must be measured, not inferred from the flare. If the baseline passes, record the conditions that make it pass and reproduce in a normal rally before changing tuning.
+The alpha [coupling test](https://github.com/kim0/ppong/blob/e0cbf11e7598c4ed7dd6487944b14317fe47a01c/tests/e2e/gameplay-coupling.spec.ts#L12-L21) injects fluid beside the ball. The [visual flare](https://github.com/kim0/ppong/blob/e0cbf11e7598c4ed7dd6487944b14317fe47a01c/src/gpu/shaders/render_fluid.wgsl#L82-L91) and [physical nozzle forcing](https://github.com/kim0/ppong/blob/e0cbf11e7598c4ed7dd6487944b14317fe47a01c/src/gpu/shaders/inject_forces.wgsl#L22-L38) are separate. A reported visible jet with no useful ball movement is a blocker; the exact failing backend/cause must be measured, not inferred from the flare. If the baseline passes, record the conditions that make it pass and reproduce in a normal rally before changing tuning.
 
 ### Cut 1: Make a real jet shot feel useful
 
