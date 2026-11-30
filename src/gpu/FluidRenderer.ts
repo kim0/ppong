@@ -1,16 +1,20 @@
-import commonWgsl from './shaders/common.wgsl?raw';
-import injectForcesWgsl from './shaders/inject_forces.wgsl?raw';
-import advectVelocityWgsl from './shaders/advect_velocity.wgsl?raw';
-import vorticityCurlWgsl from './shaders/vorticity_curl.wgsl?raw';
-import vorticityForceWgsl from './shaders/vorticity_force.wgsl?raw';
-import divergenceWgsl from './shaders/divergence.wgsl?raw';
-import jacobiPressureWgsl from './shaders/jacobi_pressure.wgsl?raw';
-import gradientSubtractWgsl from './shaders/gradient_subtract.wgsl?raw';
-import advectDyeWgsl from './shaders/advect_dye.wgsl?raw';
-import advectParticlesWgsl from './shaders/advect_particles.wgsl?raw';
-import sampleProbesWgsl from './shaders/sample_probes.wgsl?raw';
-import renderFluidWgsl from './shaders/render_fluid.wgsl?raw';
-import renderParticlesWgsl from './shaders/render_particles.wgsl?raw';
+import {WGSL_SHADERS} from 'virtual:wgsl-shaders';
+
+const {
+  common: commonWgsl,
+  injectForces: injectForcesWgsl,
+  advectVelocity: advectVelocityWgsl,
+  vorticityCurl: vorticityCurlWgsl,
+  vorticityForce: vorticityForceWgsl,
+  divergence: divergenceWgsl,
+  jacobiPressure: jacobiPressureWgsl,
+  gradientSubtract: gradientSubtractWgsl,
+  advectDye: advectDyeWgsl,
+  advectParticles: advectParticlesWgsl,
+  sampleProbes: sampleProbesWgsl,
+  renderFluid: renderFluidWgsl,
+  renderParticles: renderParticlesWgsl,
+} = WGSL_SHADERS;
 
 import {TARGET_FPS} from '../config';
 import {

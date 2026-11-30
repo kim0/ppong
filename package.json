@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
+    "build:lab": "VITE_LAB_BRIDGE=1 vite build --outDir dist-lab",
+    "lab": "bun scripts/shot-lab.ts",
     "preview": "vite preview --host",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",

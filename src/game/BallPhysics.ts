@@ -11,6 +11,8 @@ import {
 } from '../config';
 import type {BallState, PaddleState, Vec2} from '../types';
 
+export const BALL_FLUID_COUPLING_MULTIPLIER = 1.0;
+
 export interface BallStepInput {
   ball: BallState;
   p1: PaddleState;
@@ -19,6 +21,7 @@ export interface BallStepInput {
   level: number;
   dt: number;
   aspect?: number;
+  ballCouplingMultiplier?: number;
 }
 
 export interface BallStepEvents {
@@ -147,7 +150,12 @@ export function stepBallPhysics(input: BallStepInput): BallStepEvents {
 
   const fluidVx = clamp(finiteOr(input.fluidVel.x, 0), -18, 18);
   const fluidVy = clamp(finiteOr(input.fluidVel.y, 0), -18, 18);
-  const coupling = fluidCouplingForLevel(level);
+  const ballCouplingMult = clamp(
+    finiteOr(input.ballCouplingMultiplier ?? BALL_FLUID_COUPLING_MULTIPLIER, BALL_FLUID_COUPLING_MULTIPLIER),
+    0.1,
+    2.0,
+  );
+  const coupling = fluidCouplingForLevel(level) * ballCouplingMult;
   const subDt = safeDt / PHYSICS_SUBSTEPS;
   const rX = ball.radius / Math.max(0.5, aspect);
 

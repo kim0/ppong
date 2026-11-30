@@ -34,7 +34,7 @@ import type {
 } from '../types';
 import {emptyProbeData} from '../types';
 import {AIController} from './AIController';
-import {stepBallPhysics} from './BallPhysics';
+import {BALL_FLUID_COUPLING_MULTIPLIER, stepBallPhysics} from './BallPhysics';
 import {SandboxTools} from './SandboxTools';
 
 export interface GameEvents {
@@ -117,6 +117,7 @@ export class GameEngine {
   shakeTrauma = 0;
   hitstopTimer = 0;
   levelToastTimer = 0;
+  ballCouplingMultiplier = BALL_FLUID_COUPLING_MULTIPLIER;
 
   p1: PaddleState = makePaddle(P1_X);
   p2: PaddleState = makePaddle(P2_X);
@@ -420,6 +421,7 @@ export class GameEngine {
           level: this.mode === 'title' ? 3 : this.level,
           dt: safeDt,
           aspect,
+          ballCouplingMultiplier: this.ballCouplingMultiplier,
         });
 
         const spd = Math.hypot(this.ball.vx, this.ball.vy);

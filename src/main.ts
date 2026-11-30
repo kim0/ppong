@@ -10,7 +10,6 @@ import {
   parseRuntimeParams,
 } from './config';
 import {AudioEngine} from './audio/AudioEngine';
-import {mountDebugBridge} from './debug/DebugBridge';
 import {PerfTracker} from './debug/PerfTracker';
 import {GameEngine} from './game/GameEngine';
 import {CanvasFluidFallback} from './gpu/CanvasFluidFallback';
@@ -32,6 +31,8 @@ async function bootstrap(): Promise<void> {
   const mobile = isLikelyMobile();
   const simConfig: RuntimeSimConfig = defaultSimConfig(mobile, aspect);
 
+  const autotestActive = __PLASMA_LAB_BRIDGE__ && boot.autotest;
+
   if (boot.gridOverride) {
     simConfig.gridW = boot.gridOverride.w;
     simConfig.gridH = boot.gridOverride.h;
@@ -42,7 +43,7 @@ async function bootstrap(): Promise<void> {
   if (boot.particlesOverride !== null) {
     simConfig.particles = boot.particlesOverride;
   }
-  if (boot.autotest) {
+  if (autotestActive) {
     simConfig.dynamicGuardrail = false;
   }
 
@@ -70,10 +71,13 @@ async function bootstrap(): Promise<void> {
   const audio = new AudioEngine();
   const perf = new PerfTracker();
   let showPerf = boot.showPerf;
-  let manualPaused = false;
+  let manualPaused = autotestActive;
   let steppingLock = false;
 
   const game = new GameEngine(boot.seed);
+  if (__PLASMA_LAB_BRIDGE__ && boot.ballCouplingMultOverride !== null) {
+    game.ballCouplingMultiplier = boot.ballCouplingMultOverride;
+  }
   game.reset({
     seed: boot.seed,
     mode: boot.initialMode,
@@ -327,7 +331,9 @@ async function bootstrap(): Promise<void> {
     renderHud();
   };
 
-  mountDebugBridge({
+  if (__PLASMA_LAB_BRIDGE__) {
+    const {mountDebugBridge} = await import('./debug/DebugBridge');
+    mountDebugBridge({
     setManualPaused: (paused) => {
       manualPaused = paused;
     },
@@ -414,7 +420,8 @@ async function bootstrap(): Promise<void> {
         report,
       };
     },
-  });
+    });
+  }
 
   // Render initial HUD immediately
   renderHud();
@@ -443,7 +450,7 @@ async function bootstrap(): Promise<void> {
     if (!manualPaused && !steppingLock && !frameInFlight && (!frozenState || needsFrozenRedraw)) {
       frameInFlight = true;
       lastRenderedMode = game.mode;
-      void stepSingleFrame(boot.autotest ? FIXED_DT : clampedDt, false, rawDt * 1000).finally(() => {
+      void stepSingleFrame(autotestActive ? FIXED_DT : clampedDt, false, rawDt * 1000).finally(() => {
         frameInFlight = false;
         scheduleNext();
       });
@@ -457,8 +464,8 @@ async function bootstrap(): Promise<void> {
   };
 
   // Run one immediate deterministic frame so first paint is immediately lush swirling plasma
-  await stepSingleFrame(FIXED_DT, boot.autotest);
-  if (boot.autotest) {
+  await stepSingleFrame(FIXED_DT, autotestActive);
+  if (autotestActive) {
     manualPaused = true;
   }
   scheduleNext();

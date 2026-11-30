@@ -128,6 +128,7 @@ export interface RuntimeBootParams {
   jacobiOverride: number | null;
   particlesOverride: number | null;
   backendOverride: 'auto' | 'canvas';
+  ballCouplingMultOverride: number | null;
 }
 
 export function parseRuntimeParams(search: string): RuntimeBootParams {
@@ -181,6 +182,10 @@ export function parseRuntimeParams(search: string): RuntimeBootParams {
   const backendParam = params.get('backend');
   const backendOverride: 'auto' | 'canvas' = backendParam === 'canvas' ? 'canvas' : 'auto';
 
+  const multRaw = Number.parseFloat(params.get('ballCouplingMult') ?? '');
+  const ballCouplingMultOverride =
+    Number.isFinite(multRaw) && multRaw >= 0.1 && multRaw <= 2.0 ? multRaw : null;
+
   return {
     autotest,
     autostart,
@@ -193,6 +198,7 @@ export function parseRuntimeParams(search: string): RuntimeBootParams {
     jacobiOverride,
     particlesOverride,
     backendOverride,
+    ballCouplingMultOverride,
   };
 }
 
