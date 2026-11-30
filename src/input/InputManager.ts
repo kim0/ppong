@@ -51,6 +51,9 @@ export class InputManager {
 
   // Mouse state
   private mouseY: number | null = null;
+  private mouseSteerActive = false;
+  private lastMouseClientX: number | null = null;
+  private lastMouseClientY: number | null = null;
   private mouseLeft = false;
   private mouseRight = false;
 
@@ -149,6 +152,9 @@ export class InputManager {
   resetForReplay(): void {
     this.clearHeld();
     this.mouseY = null;
+    this.mouseSteerActive = false;
+    this.lastMouseClientX = null;
+    this.lastMouseClientY = null;
     this.debugP1 = null;
     this.debugP2 = null;
   }
@@ -224,7 +230,6 @@ export class InputManager {
     }
 
     if (e.pointerType === 'mouse') {
-      this.mouseY = norm.y;
       if (e.button === 0) this.mouseLeft = true;
       if (e.button === 2) this.mouseRight = true;
       return;
@@ -254,7 +259,12 @@ export class InputManager {
     }
 
     if (e.pointerType === 'mouse') {
-      this.mouseY = norm.y;
+      if (this.lastMouseClientX !== e.clientX || this.lastMouseClientY !== e.clientY) {
+        this.lastMouseClientX = e.clientX;
+        this.lastMouseClientY = e.clientY;
+        this.mouseY = norm.y;
+        this.mouseSteerActive = true;
+      }
       return;
     }
 
@@ -314,15 +324,16 @@ export class InputManager {
     }
 
     // 2. Desktop Mouse controls (drives P1 in 1P, or P2 in 2P)
-    if (this.mouseY !== null && this.touches.size === 0) {
-      if (subMode === '1p') {
-        if (p1.moveDir === 0) p1.targetY = this.mouseY;
-        if (this.mouseLeft) p1.jet = 1;
-        if (this.mouseRight) p1.suction = 1;
-      } else if (p2) {
-        if (p2.moveDir === 0) p2.targetY = this.mouseY;
-        if (this.mouseLeft) p2.jet = 1;
-        if (this.mouseRight) p2.suction = 1;
+    if (this.touches.size === 0) {
+      const target = subMode === '1p' ? p1 : p2;
+      if (target) {
+        if (target.moveDir !== 0) {
+          this.mouseSteerActive = false;
+        } else if (this.mouseSteerActive && this.mouseY !== null) {
+          target.targetY = this.mouseY;
+        }
+        if (this.mouseLeft) target.jet = 1;
+        if (this.mouseRight) target.suction = 1;
       }
     }
 
