@@ -1,12 +1,24 @@
 import {afterEach, describe, expect, it} from 'vitest';
 import {InputManager} from '../../src/input/InputManager';
 
-type Listener = (e: unknown) => void;
+interface SyntheticEvent {
+  type: string;
+  preventDefault: () => void;
+  code?: string;
+  repeat?: boolean;
+  pointerType?: string;
+  button?: number;
+  clientX?: number;
+  clientY?: number;
+}
+
+type SyntheticListener = (e: SyntheticEvent) => void;
 
 function createEventTarget() {
-  const listeners = new Map<string, Set<Listener>>();
+  const listeners = new Map<string, Set<SyntheticListener>>();
+
   return {
-    addEventListener(type: string, fn: Listener) {
+    addEventListener(type: string, fn: SyntheticListener) {
       let set = listeners.get(type);
       if (!set) {
         set = new Set();
@@ -14,11 +26,11 @@ function createEventTarget() {
       }
       set.add(fn);
     },
-    removeEventListener(type: string, fn: Listener) {
+    removeEventListener(type: string, fn: SyntheticListener) {
       listeners.get(type)?.delete(fn);
     },
-    emit(type: string, event: Record<string, unknown>) {
-      const payload = {preventDefault: () => {}, ...event, type};
+    emit(type: string, event: Omit<SyntheticEvent, 'type' | 'preventDefault'>) {
+      const payload: SyntheticEvent = {preventDefault: () => {}, ...event, type};
       for (const fn of listeners.get(type) ?? []) {
         fn(payload);
       }
@@ -27,27 +39,42 @@ function createEventTarget() {
 }
 
 describe('InputManager keyboard/pointer steering handoff', () => {
-  const origWindow = globalThis.window;
-  const origDocument = globalThis.document;
+  const origWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const origDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
 
   afterEach(() => {
-    if (origWindow === undefined) delete (globalThis as {window?: unknown}).window;
-    else globalThis.window = origWindow;
-    if (origDocument === undefined) delete (globalThis as {document?: unknown}).document;
-    else globalThis.document = origDocument;
+    if (origWindow) {
+      Object.defineProperty(globalThis, 'window', origWindow);
+    } else {
+      delete (globalThis as {window?: Window}).window;
+    }
+
+    if (origDocument) {
+      Object.defineProperty(globalThis, 'document', origDocument);
+    } else {
+      delete (globalThis as {document?: Document}).document;
+    }
   });
 
   it('hands steering to keyboard on move, avoids snap-back on release, keeps mouse buttons independent, and returns steering on real pointer move', () => {
     const win = createEventTarget();
     const doc = {...createEventTarget(), hidden: false};
     const canvasTarget = createEventTarget();
-    const canvas = {
-      ...canvasTarget,
-      getBoundingClientRect: () => ({left: 0, top: 0, width: 1000, height: 500}),
-    } as unknown as HTMLCanvasElement;
 
-    (globalThis as {window?: unknown}).window = win;
-    (globalThis as {document?: unknown}).document = doc;
+    const partialCanvas: Partial<HTMLCanvasElement> = {
+      // SAFETY: Synthetic event listener target handles the pointer/contextmenu events subscribed by InputManager.
+      addEventListener: canvasTarget.addEventListener as HTMLCanvasElement['addEventListener'],
+      // SAFETY: Synthetic event listener target handles the pointer/contextmenu removals in destroy().
+      removeEventListener: canvasTarget.removeEventListener as HTMLCanvasElement['removeEventListener'],
+      // SAFETY: Minimal DOMRect fields match screenToNorm() reads.
+      getBoundingClientRect: (() => ({left: 0, top: 0, width: 1000, height: 500})) as HTMLCanvasElement['getBoundingClientRect'],
+    };
+
+    // SAFETY: Partial stub provides every canvas member accessed by InputManager.
+    const canvas = partialCanvas as HTMLCanvasElement;
+
+    Object.defineProperty(globalThis, 'window', {configurable: true, writable: true, value: win});
+    Object.defineProperty(globalThis, 'document', {configurable: true, writable: true, value: doc});
 
     let subMode: '1p' | '2p' = '1p';
     const mgr = new InputManager(canvas, {

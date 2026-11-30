@@ -1,21 +1,50 @@
-import {describe, expect, it, vi} from 'vitest';
-
-vi.mock('virtual:wgsl-shaders', () => ({WGSL_SHADERS: {}}));
-
+import {afterEach, describe, expect, it, vi} from 'vitest';
 import {defaultSimConfig} from '../../src/config';
 import {FluidRenderer} from '../../src/gpu/FluidRenderer';
 
+interface FakeLostInfo {
+  reason: string;
+  message: string;
+}
+
 describe('FluidRenderer WebGPU device loss handling', () => {
-  it('surfaces device loss via onDeviceLost callback and halts subsequent step submissions', async () => {
-    let resolveLost!: (info: {reason: string; message: string}) => void;
-    const lostPromise = new Promise<{reason: string; message: string}>((resolve) => {
+  const origNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const origUsage = Object.getOwnPropertyDescriptor(globalThis, 'GPUBufferUsage');
+
+  afterEach(() => {
+    if (origNavigator) {
+      Object.defineProperty(globalThis, 'navigator', origNavigator);
+    } else {
+      delete (globalThis as {navigator?: Navigator}).navigator;
+    }
+
+    if (origUsage) {
+      Object.defineProperty(globalThis, 'GPUBufferUsage', origUsage);
+    } else {
+      delete (globalThis as {GPUBufferUsage?: typeof GPUBufferUsage}).GPUBufferUsage;
+    }
+  });
+
+  it('surfaces device loss via FluidRenderer.create onDeviceLost and halts subsequent step submissions', async () => {
+    let resolveLost!: (info: FakeLostInfo) => void;
+    const lostPromise = new Promise<FakeLostInfo>((resolve) => {
       resolveLost = resolve;
     });
 
     const submitSpy = vi.fn();
+    const fakePipe = {getBindGroupLayout: () => ({})};
     const fakeDevice = {
+      features: new Set<string>(),
+      limits: {maxComputeInvocationsPerWorkgroup: 256},
       addEventListener: vi.fn(),
       lost: lostPromise,
+      pushErrorScope: vi.fn(),
+      popErrorScope: vi.fn(async () => null),
+      createShaderModule: vi.fn(() => ({})),
+      createComputePipeline: vi.fn(() => fakePipe),
+      createRenderPipeline: vi.fn(() => fakePipe),
+      createBuffer: vi.fn(() => ({destroy: vi.fn(), mapState: 'unmapped'})),
+      createBindGroup: vi.fn(() => ({})),
       queue: {
         writeBuffer: vi.fn(),
         submit: submitSpy,
@@ -23,47 +52,64 @@ describe('FluidRenderer WebGPU device loss handling', () => {
       destroy: vi.fn(),
     };
 
-    const onDeviceLost = vi.fn();
-    const Ctor = FluidRenderer as unknown as new (
-      canvas: HTMLCanvasElement,
-      device: unknown,
-      context: unknown,
-      format: string,
-      config: ReturnType<typeof defaultSimConfig>,
-      capabilities: Record<string, unknown>,
-      onDeviceLost?: (info: {reason: string; message: string}) => void,
-    ) => FluidRenderer;
+    const fakeAdapter = {
+      features: new Set<string>(),
+      info: {vendor: 'test', description: 'Injected WebGPU Stub'},
+      requestDevice: vi.fn(async () => fakeDevice),
+    };
 
-    const renderer = new Ctor(
-      {} as HTMLCanvasElement,
-      fakeDevice,
-      {},
-      'bgra8unorm',
-      defaultSimConfig(false),
-      {
-        backend: 'webgpu',
-        adapterName: 'Test Adapter',
-        shaderF16: false,
-        timestampQuery: false,
-        subgroups: false,
-        sharedWorkgroupTiling: true,
-        maxWorkgroupInvocations: 256,
-        targetFps: 120,
+    Object.defineProperty(globalThis, 'GPUBufferUsage', {
+      configurable: true,
+      writable: true,
+      value: {
+        MAP_READ: 0x01,
+        COPY_SRC: 0x04,
+        COPY_DST: 0x08,
+        UNIFORM: 0x40,
+        STORAGE: 0x80,
       },
-      onDeviceLost,
-    );
+    });
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      writable: true,
+      value: {
+        gpu: {
+          requestAdapter: vi.fn(async () => fakeAdapter),
+          getPreferredCanvasFormat: () => 'bgra8unorm',
+        },
+      },
+    });
 
-    resolveLost({reason: 'unknown', message: 'Simulated GPU reset'});
+    const gpuCtxPartial: Partial<GPUCanvasContext> = {configure: vi.fn()};
+    // SAFETY: WebGPU context stub implements configure() called during FluidRenderer.init().
+    const gpuCtx = gpuCtxPartial as GPUCanvasContext;
+    const partialCanvas: Partial<HTMLCanvasElement> = {
+      width: 320,
+      height: 180,
+    };
+    Object.defineProperty(partialCanvas, 'getContext', {
+      value: (contextId: string) => (contextId === 'webgpu' ? gpuCtx : null),
+    });
+
+    // SAFETY: Partial stub provides the canvas surface needed by FluidRenderer.create().
+    const canvas = partialCanvas as HTMLCanvasElement;
+
+    const onDeviceLost = vi.fn();
+    const renderer = await FluidRenderer.create(canvas, defaultSimConfig(false), onDeviceLost);
+    expect(renderer).not.toBeNull();
+    if (!renderer) return;
+
+    resolveLost({reason: 'unknown', message: 'Injected GPU reset'});
     await lostPromise;
     await Promise.resolve();
 
     expect(onDeviceLost).toHaveBeenCalledTimes(1);
     expect(onDeviceLost).toHaveBeenCalledWith({
       reason: 'unknown',
-      message: 'Simulated GPU reset',
+      message: 'Injected GPU reset',
     });
     expect(renderer.getGpuErrors()).toEqual([
-      {frame: 0, type: 'device-lost', message: 'unknown: Simulated GPU reset'},
+      {frame: 0, type: 'device-lost', message: 'unknown: Injected GPU reset'},
     ]);
 
     // Stepping after device loss must be a safe no-op without touching the lost device queue
@@ -101,5 +147,12 @@ describe('FluidRenderer WebGPU device loss handling', () => {
       [],
     );
     expect(submitSpy).not.toHaveBeenCalled();
+
+    // Fresh restart via FluidRenderer.create succeeds on a new adapter/device
+    const freshRenderer = await FluidRenderer.create(canvas, defaultSimConfig(false), onDeviceLost);
+    expect(freshRenderer).not.toBeNull();
+    expect(freshRenderer?.getCapabilities().backend).toBe('webgpu');
+    freshRenderer?.destroy();
+    renderer.destroy();
   });
 });

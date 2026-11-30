@@ -617,8 +617,8 @@ export class HudController {
     );
     restartGpuBtn.type = 'button';
     restartGpuBtn.dataset.action = 'restart-webgpu';
-    restartGpuBtn.addEventListener('click', (e) => {
-      (e.currentTarget as HTMLButtonElement).blur();
+    restartGpuBtn.addEventListener('click', () => {
+      restartGpuBtn.blur();
       this.cb.onRestartWebGpu();
     });
     const fallbackCanvasBtn = el(
@@ -628,8 +628,8 @@ export class HudController {
     );
     fallbackCanvasBtn.type = 'button';
     fallbackCanvasBtn.dataset.action = 'fallback-canvas';
-    fallbackCanvasBtn.addEventListener('click', (e) => {
-      (e.currentTarget as HTMLButtonElement).blur();
+    fallbackCanvasBtn.addEventListener('click', () => {
+      fallbackCanvasBtn.blur();
       this.cb.onFallbackCanvas();
     });
     lostActions.append(restartGpuBtn, fallbackCanvasBtn);
