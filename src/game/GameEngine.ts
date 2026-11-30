@@ -38,7 +38,8 @@ import {BALL_FLUID_COUPLING_MULTIPLIER, stepBallPhysics} from './BallPhysics';
 import {SandboxTools} from './SandboxTools';
 
 export interface GameEvents {
-  onPaddleHit?: (player: 1 | 2, speed: number) => void;
+  onPaddleHit?: (player: 1 | 2, speed: number, exitSpeed: number) => void;
+  onGoal?: (scorer: 1 | 2, exitSpeed: number) => void;
   onWallBounce?: () => void;
   onShockwave?: (player: 1 | 2, charge: number) => void;
   onLevelUp?: (newLevel: number) => void;
@@ -152,7 +153,18 @@ export class GameEngine {
     this.events = events;
   }
 
-  reset(opts?: {seed?: number; mode?: GameMode; subMode?: PlaySubMode; level?: number}): void {
+  reset(opts?: {
+    seed?: number;
+    mode?: GameMode;
+    subMode?: PlaySubMode;
+    level?: number;
+    resetClock?: boolean;
+  }): void {
+    if (opts?.resetClock) {
+      this.time = 0;
+      this.frameCount = 0;
+      this.latestProbes = emptyProbeData();
+    }
     if (opts?.seed !== undefined) {
       this.rng.reseed(opts.seed);
     }
@@ -442,7 +454,11 @@ export class GameEngine {
             this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.3);
           }
           if (this.mode === 'playing') {
-            this.events.onPaddleHit?.(physEvents.paddleHit, physEvents.hitSpeed);
+            this.events.onPaddleHit?.(
+              physEvents.paddleHit,
+              physEvents.hitSpeed,
+              physEvents.paddleExitSpeed,
+            );
           }
         }
 
@@ -451,6 +467,9 @@ export class GameEngine {
         }
 
         if (physEvents.goal !== 0) {
+          if (this.mode === 'playing') {
+            this.events.onGoal?.(physEvents.goal === 1 ? 1 : 2, spd);
+          }
           this.handleGoal(physEvents.goal);
         }
       }

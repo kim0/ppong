@@ -156,6 +156,15 @@ export class InputManager {
     this.pendingBlastP2 = false;
   }
 
+  resetForReplay(): void {
+    this.clearHeld();
+    this.mouseY = null;
+    this.lastTapTimeP1 = -Infinity;
+    this.lastTapTimeP2 = -Infinity;
+    this.debugP1 = null;
+    this.debugP2 = null;
+  }
+
   private screenToNorm(clientX: number, clientY: number): {x: number; y: number} {
     const r = this.rect.width > 0 ? this.rect : this.canvas.getBoundingClientRect();
     const x = Math.max(0, Math.min(1, (clientX - r.left) / Math.max(1, r.width)));

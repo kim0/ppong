@@ -162,6 +162,7 @@ export class FluidRenderer implements IFluidSimulation {
 
   private errors: GpuErrorRecord[] = [];
   private frameIndex = 0;
+  private probeScene = 0;
   private latestProbes: ProbeData = emptyProbeData();
   private lastPassTimings: Record<string, number> = {};
 
@@ -748,6 +749,8 @@ export class FluidRenderer implements IFluidSimulation {
   }
 
   clearFluid(reseedAmbient = false): void {
+    this.probeScene++;
+    this.pendingSplats.length = 0;
     const encoder = this.device.createCommandEncoder({label: 'clearFluid'});
     encoder.clearBuffer(this.velA);
     encoder.clearBuffer(this.velB);
@@ -935,6 +938,7 @@ export class FluidRenderer implements IFluidSimulation {
     // Map probe slot asynchronously (or synchronously in deterministic autotest)
     if (canCopyProbe) {
       const buf = this.probeStaging[slot];
+      const scene = this.probeScene;
       this.probeMappingInFlight[slot] = true;
       const mapPromise = buf
         .mapAsync(GPUMapMode.READ)
@@ -942,7 +946,7 @@ export class FluidRenderer implements IFluidSimulation {
           if (this.destroyed) return;
           const mapped = new Float32Array(buf.getMappedRange().slice(0));
           buf.unmap();
-          this.parseProbeArray(mapped);
+          if (scene === this.probeScene) this.parseProbeArray(mapped);
         })
         .catch(() => {
           // Ignore abort on destroy
