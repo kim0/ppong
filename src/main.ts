@@ -85,6 +85,35 @@ async function bootstrap(): Promise<void> {
     level: boot.initialLevel,
   });
 
+  let abOverlay: {onFrame: () => void; destroy: () => void} | null = null;
+  if ((__PLASMA_LAB_BRIDGE__ || import.meta.env.DEV) && boot.abLab) {
+    const {mountShotLabOverlay} = await import('./debug/ShotLabOverlay');
+    abOverlay = mountShotLabOverlay({
+      getCouplingMult: () => game.ballCouplingMultiplier,
+      setCouplingMult: (mult) => {
+        game.ballCouplingMultiplier = mult;
+      },
+      replayShot: (preset) => {
+        fluid.clearFluid(true);
+        game.reset({seed: boot.seed, mode: 'playing', subMode: preset.subMode, level: 1});
+        game.ball.x = preset.ball.x;
+        game.ball.y = preset.ball.y;
+        game.ball.vx = preset.ball.vx;
+        game.ball.vy = preset.ball.vy;
+        game.ball.serveTimer = 0;
+      },
+      getBallSnapshot: () => ({
+        x: game.ball.x,
+        y: game.ball.y,
+        vx: game.ball.vx,
+        vy: game.ball.vy,
+        mode: game.mode,
+        p1Score: game.p1Score,
+        p2Score: game.p2Score,
+      }),
+    });
+  }
+
   if (boot.initialMode === 'sandbox') {
     game.sandbox.seedShowcaseEmitters();
   }
@@ -322,6 +351,7 @@ async function bootstrap(): Promise<void> {
 
     const effectiveFrameMs =
       measuredFrameMs !== undefined ? Math.max(measuredFrameMs, cpuStepMs) : Math.max(dt * 1000, cpuStepMs);
+    abOverlay?.onFrame();
     perf.record(effectiveFrameMs, cpuStepMs, fluid.getLastGpuPassTimings());
     const guardrailPatch = perf.evaluateGuardrail(cfg, fluid.backend, mobile);
     if (guardrailPatch) {

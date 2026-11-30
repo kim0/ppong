@@ -129,11 +129,13 @@ export interface RuntimeBootParams {
   particlesOverride: number | null;
   backendOverride: 'auto' | 'canvas';
   ballCouplingMultOverride: number | null;
+  abLab: boolean;
 }
 
 export function parseRuntimeParams(search: string): RuntimeBootParams {
   const params = new URLSearchParams(search);
   const autotest = params.get('autotest') === '1';
+  const abLab = params.get('ab') === '1';
   const autostart = params.get('autostart') === '1';
   const seedRaw = Number.parseInt(params.get('seed') ?? '', 10);
   const seed = Number.isFinite(seedRaw) ? seedRaw : autotest ? 1337 : Date.now() & 0x7fffffff;
@@ -199,6 +201,7 @@ export function parseRuntimeParams(search: string): RuntimeBootParams {
     particlesOverride,
     backendOverride,
     ballCouplingMultOverride,
+    abLab,
   };
 }
 
