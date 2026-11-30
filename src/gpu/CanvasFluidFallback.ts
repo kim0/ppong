@@ -900,50 +900,7 @@ export class CanvasFluidFallback implements IFluidSimulation {
       this.drawPaddle(ctx, cw, ch, u.p1Pos.x, u.p1Pos.y, u.paddleHalfSize.x, u.paddleHalfSize.y, u.p1Action, u.shockwaveAgeP1, 1, u.time, u.paletteId, 0);
       this.drawPaddle(ctx, cw, ch, u.p2Pos.x, u.p2Pos.y, u.paddleHalfSize.x, u.paddleHalfSize.y, u.p2Action, u.shockwaveAgeP2, -1, u.time, u.paletteId, 0.5);
 
-      // Crisp bright white ball + motion smear
-      const bx = u.ballPos.x * cw;
-      const by = u.ballPos.y * ch;
-      const br = u.ballRadius * ch;
-
-      const bSpd = Math.hypot(u.ballVel.x, u.ballVel.y);
-      if (bSpd > 0.05) {
-        const tailLen = Math.min(ch * 0.06, bSpd * ch * 0.032);
-        const tx = bx - (u.ballVel.x / bSpd) * tailLen;
-        const ty = by - (u.ballVel.y / bSpd) * tailLen;
-        const grad = ctx.createLinearGradient(bx, by, tx, ty);
-        grad.addColorStop(0, 'rgba(255,255,255,0.45)');
-        grad.addColorStop(1, 'rgba(255,255,255,0)');
-        ctx.strokeStyle = grad;
-        ctx.lineWidth = br * 1.4;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(bx, by);
-        ctx.lineTo(tx, ty);
-        ctx.stroke();
-      }
-
-      const bRim = ctx.createRadialGradient(bx, by, br * 0.9, bx, by, br * 2.1);
-      bRim.addColorStop(0, 'rgba(0,0,0,0.42)');
-      bRim.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = bRim;
-      ctx.beginPath();
-      ctx.arc(bx, by, br * 2.1, 0, Math.PI * 2);
-      ctx.fill();
-
-      const bHalo = ctx.createRadialGradient(bx, by, br * 0.4, bx, by, br * 2.6);
-      bHalo.addColorStop(0, 'rgba(255,255,255,0.72)');
-      bHalo.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = bHalo;
-      ctx.beginPath();
-      ctx.arc(bx, by, br * 2.6, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(bx, by, br, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Goal flash
+      // Goal flash drawn BEFORE the ball so it never washes out the ball
       if (Math.abs(u.goalFlash) > 0.005) {
         const left = u.goalFlash < 0;
         const grad = ctx.createLinearGradient(left ? 0 : cw, 0, left ? cw * 0.16 : cw * 0.84, 0);
@@ -953,6 +910,49 @@ export class CanvasFluidFallback implements IFluidSimulation {
         ctx.fillStyle = grad;
         ctx.fillRect(left ? 0 : cw * 0.84, 0, cw * 0.16, ch);
       }
+
+      // Ball readability: opaque dark center + thin crisp bright outline drawn over all plasma/flash effects
+      const bx = u.ballPos.x * cw;
+      const by = u.ballPos.y * ch;
+      const br = u.ballRadius * ch;
+      const outlineR = br + Math.max(2.0, ch * 0.0028);
+
+      const bSpd = Math.hypot(u.ballVel.x, u.ballVel.y);
+      if (bSpd > 0.05) {
+        const tailLen = Math.min(ch * 0.06, bSpd * ch * 0.032);
+        const tx = bx - (u.ballVel.x / bSpd) * tailLen;
+        const ty = by - (u.ballVel.y / bSpd) * tailLen;
+        const grad = ctx.createLinearGradient(bx, by, tx, ty);
+        grad.addColorStop(0, 'rgba(255,255,255,0.32)');
+        grad.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = br * 1.3;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+      }
+
+      const bHalo = ctx.createRadialGradient(bx, by, outlineR, bx, by, br * 2.4);
+      bHalo.addColorStop(0, 'rgba(255,255,255,0.34)');
+      bHalo.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = bHalo;
+      ctx.beginPath();
+      ctx.arc(bx, by, br * 2.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Thin crisp bright outline
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(bx, by, outlineR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Opaque dark center (matches BALL_RADIUS)
+      ctx.fillStyle = '#040508';
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     ctx.restore();

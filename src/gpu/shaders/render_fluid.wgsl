@@ -174,14 +174,24 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     color += renderPaddleOverlay(uv, u.p1Pos, u.p1Action, u.shockwaveAgeP1, 1.0, 0.0);
     color += renderPaddleOverlay(uv, u.p2Pos, u.p2Action, u.shockwaveAgeP2, -1.0, 0.5);
 
-    // Crisp bright white ball with subtle dark contrast rim & directional motion smear
+    // Goal edge flash drawn BEFORE the ball so it never washes out the ball
+    if (abs(u.goalFlash) > 0.005) {
+      let edgeDist = select(1.0 - uv.x, uv.x, u.goalFlash < 0.0);
+      let flashMask = exp(-edgeDist * 18.0) * abs(u.goalFlash);
+      let flashCol = mix(paletteColor(u.time * 0.3, u.paletteId), vec3<f32>(1.0), 0.55);
+      color += flashCol * flashMask * 0.85;
+    }
+
+    // Ball readability: opaque dark center + thin crisp bright outline drawn over all plasma/flash effects
+    // Collision radius (u.ballRadius = 0.014) is unchanged.
     let bDelta = vec2<f32>((uv.x - u.ballPos.x) * u.aspect, uv.y - u.ballPos.y);
     let bDist = length(bDelta) - u.ballRadius;
-    color *= 1.0 - exp(-max(bDist, 0.0) * 110.0) * 0.45;
-    let ballCore = 1.0 - smoothstep(-0.002, 0.0025, bDist);
-    let ballHalo = exp(-max(bDist, 0.0) * 44.0) * 0.58;
+    let outlineW = 0.0028;
+    let outerDist = max(bDist - outlineW, 0.0);
+    let outsideMask = smoothstep(outlineW - 0.0008, outlineW + 0.0012, bDist);
 
-    // Motion smear trail behind velocity
+    // Subtle outer halo & directional motion smear strictly outside the outline
+    let ballHalo = exp(-outerDist * 52.0) * 0.32 * outsideMask;
     let bSpeed = length(u.ballVel);
     var smear = 0.0;
     if (bSpeed > 0.05) {
@@ -190,17 +200,17 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
       let proj = clamp(dot(bDelta, back), 0.0, min(0.065, bSpeed * 0.035));
       let perp = length(bDelta - back * proj);
       smear = exp(-(perp * perp) / (2.0 * (u.ballRadius * 0.55) * (u.ballRadius * 0.55))) *
-              (1.0 - proj / max(0.001, min(0.065, bSpeed * 0.035))) * 0.38;
+              (1.0 - proj / max(0.001, min(0.065, bSpeed * 0.035))) * 0.30 * outsideMask;
     }
-    color += vec3<f32>(1.0) * (ballCore + ballHalo + smear);
+    color += vec3<f32>(1.0) * (ballHalo + smear);
 
-    // Goal edge flash
-    if (abs(u.goalFlash) > 0.005) {
-      let edgeDist = select(1.0 - uv.x, uv.x, u.goalFlash < 0.0);
-      let flashMask = exp(-edgeDist * 18.0) * abs(u.goalFlash);
-      let flashCol = mix(paletteColor(u.time * 0.3, u.paletteId), vec3<f32>(1.0), 0.55);
-      color += flashCol * flashMask * 0.85;
-    }
+    // Composite thin crisp bright outline then opaque dark core on top
+    let outlineAlpha = 1.0 - smoothstep(outlineW - 0.0010, outlineW + 0.0010, bDist);
+    let coreAlpha = 1.0 - smoothstep(-0.0012, 0.0006, bDist);
+    let outlineCol = vec3<f32>(1.0, 1.0, 1.0);
+    let coreCol = vec3<f32>(0.015, 0.020, 0.030);
+    color = mix(color, outlineCol, outlineAlpha);
+    color = mix(color, coreCol, coreAlpha);
   }
 
   return vec4<f32>(clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);

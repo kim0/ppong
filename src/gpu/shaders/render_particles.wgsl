@@ -6,6 +6,7 @@ struct SparkOut {
   @location(0) localUv: vec2<f32>,
   @location(1) color: vec3<f32>,
   @location(2) alpha: f32,
+  @location(3) worldUv: vec2<f32>,
 };
 
 @vertex
@@ -36,6 +37,7 @@ fn vs_main(
   out.localUv = q;
   out.color = p.color;
   out.alpha = smoothstep(0.0, 0.2, p.life) * (1.0 - smoothstep(0.65, 1.0, p.life)) * 0.72;
+  out.worldUv = vec2<f32>(p.pos.x + q.x * sizeX, p.pos.y - q.y * sizeY);
   return out;
 }
 
@@ -44,6 +46,12 @@ fn fs_main(in: SparkOut) -> @location(0) vec4<f32> {
   let r2 = dot(in.localUv, in.localUv);
   if (r2 > 1.0) {
     discard;
+  }
+  if (u.sandboxMode == 0u) {
+    let bDelta = vec2<f32>((in.worldUv.x - u.ballPos.x) * u.aspect, in.worldUv.y - u.ballPos.y);
+    if (length(bDelta) < u.ballRadius + 0.0040) {
+      discard;
+    }
   }
   let glow = exp(-r2 * 4.2) * in.alpha;
   return vec4<f32>(in.color * glow, glow);
