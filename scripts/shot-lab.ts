@@ -127,6 +127,7 @@ interface ScenarioReceipt {
   requestedBackend: 'webgpu' | 'canvas';
   actualBackend: 'webgpu' | 'cpu-fallback' | 'unknown';
   adapterName: string;
+  adapterType?: 'software' | 'hardware';
   status: VerdictStatus;
   reasons: string[];
   effectiveSettings: Record<string, unknown>;
@@ -269,7 +270,12 @@ async function startStaticServer(dir: string): Promise<{url: string; stop: () =>
     fs.createReadStream(fullPath).pipe(res);
   });
 
-  const host = process.env.SHOT_LAB_HOST || '127.0.0.1';
+  const requestedHost = process.env.SHOT_LAB_HOST || '127.0.0.1';
+  const isLoopback = requestedHost === 'localhost' || /^127(?:\.\d{1,3}){3}$/.test(requestedHost);
+  if (!isLoopback) {
+    throw new Error(`SHOT_LAB_HOST must be loopback-only (got "${requestedHost}")`);
+  }
+  const host = requestedHost;
   await new Promise<void>((resolve) => {
     server.listen(0, host, () => resolve());
   });
@@ -314,10 +320,7 @@ function launchBrowser(
     process.env.VK_ICD_FILENAMES = swiftIcd;
   }
 
-  const extraOriginArgs: string[] = [];
-  if (baseUrl && !baseUrl.includes('127.0.0.1') && !baseUrl.includes('localhost')) {
-    extraOriginArgs.push('--no-proxy-server', `--unsafely-treat-insecure-origin-as-secure=${baseUrl}`);
-  }
+  const loopbackNoProxy = baseUrl && !baseUrl.includes('127.0.0.1') && !baseUrl.includes('localhost') ? ['--no-proxy-server'] : [];
 
   const args =
     requestedBackend === 'webgpu'
@@ -329,12 +332,11 @@ function launchBrowser(
           '--use-gl=angle',
           '--use-angle=swiftshader',
           '--enable-unsafe-swiftshader',
-          '--disable-gpu-sandbox',
           '--disable-dev-shm-usage',
           '--no-sandbox',
-          ...extraOriginArgs,
+          ...loopbackNoProxy,
         ]
-      : ['--no-sandbox', '--disable-dev-shm-usage', ...extraOriginArgs];
+      : ['--no-sandbox', '--disable-dev-shm-usage', ...loopbackNoProxy];
 
   return chromium.launch({
     headless: true,
@@ -1350,17 +1352,36 @@ async function runLiveRallyScenario(
   }
 }
 
+function classifyAdapter(backend: string, adapterName: string): {adapterType: 'software' | 'hardware'; displayName: string} {
+  const lower = `${backend} ${adapterName}`.toLowerCase();
+  const isSw =
+    backend === 'cpu-fallback' ||
+    lower.includes('swiftshader') ||
+    lower.includes('llvmpipe') ||
+    lower.includes('software');
+  return {
+    adapterType: isSw ? 'software' : 'hardware',
+    displayName: isSw && !adapterName.toLowerCase().includes('software') ? `${adapterName} (software)` : adapterName,
+  };
+}
+
 interface OutlineAudit {
+  actualBackend: 'webgpu' | 'cpu-fallback';
+  adapterName: string;
+  adapterType: 'software' | 'hardware';
   ballPx: {x: number; y: number; r: number};
   coreCenterLuma: number;
+  coreMaxLuma: number;
   ringSampleCount: number;
-  ringDarkAngles: number;
+  ringBrightAngles: number;
   ringContinuousRatio: number;
   ringMinLuma: number;
   ringMeanLuma: number;
   ringMaxLuma: number;
   bgSampleMeanLuma: number;
   bgSampleMaxLuma: number;
+  ringOverBgContrast: number;
+  bgOverCoreContrast: number;
 }
 
 async function runBallReadabilityScenario(
@@ -1484,10 +1505,17 @@ async function runBallReadabilityScenario(
           };
 
           const coreCenterLuma = lumaAt(cx, cy);
+          let coreMaxLuma = coreCenterLuma;
+          const innerR = br * 0.45;
+          for (let k = 0; k < 8; k++) {
+            const ang = (k / 8) * Math.PI * 2;
+            const l = lumaAt(cx + Math.cos(ang) * innerR, cy + Math.sin(ang) * innerR);
+            if (l > coreMaxLuma) coreMaxLuma = l;
+          }
 
           // Sample 36 radial directions around the ball perimeter; for each angle find the brightest outline pixel in [br - 1.5, br + 3.5]
           const angles = 36;
-          let darkAngles = 0;
+          let brightAngles = 0;
           let minL = 1;
           let maxL = 0;
           let sumL = 0;
@@ -1503,7 +1531,7 @@ async function runBallReadabilityScenario(
               const l = lumaAt(cx + dx * (br + dr), cy + dy * (br + dr));
               if (l > bestRingLuma) bestRingLuma = l;
             }
-            if (bestRingLuma >= 0.82) darkAngles++;
+            if (bestRingLuma >= 0.82) brightAngles++;
             if (bestRingLuma < minL) minL = bestRingLuma;
             if (bestRingLuma > maxL) maxL = bestRingLuma;
             sumL += bestRingLuma;
@@ -1513,23 +1541,34 @@ async function runBallReadabilityScenario(
             if (bgL > bgMax) bgMax = bgL;
           }
 
+          const bgMean = bgSum / angles;
           return {
+            actualBackend: 'webgpu' as const,
+            adapterName: '',
+            adapterType: 'software' as const,
             ballPx: {x: cx, y: cy, r: Number(br.toFixed(2))},
             coreCenterLuma: Number(coreCenterLuma.toFixed(4)),
+            coreMaxLuma: Number(coreMaxLuma.toFixed(4)),
             ringSampleCount: angles,
-            ringDarkAngles: darkAngles,
-            ringContinuousRatio: Number((darkAngles / angles).toFixed(4)),
+            ringBrightAngles: brightAngles,
+            ringContinuousRatio: Number((brightAngles / angles).toFixed(4)),
             ringMinLuma: Number(minL.toFixed(4)),
             ringMeanLuma: Number((sumL / angles).toFixed(4)),
             ringMaxLuma: Number(maxL.toFixed(4)),
-            bgSampleMeanLuma: Number((bgSum / angles).toFixed(4)),
+            bgSampleMeanLuma: Number(bgMean.toFixed(4)),
             bgSampleMaxLuma: Number(bgMax.toFixed(4)),
+            ringOverBgContrast: Number((minL - bgMax).toFixed(4)),
+            bgOverCoreContrast: Number((bgMean - coreMaxLuma).toFixed(4)),
           };
         },
         {b64, bx, by, br: 0.014 * VIEWPORT.height},
       );
 
       const gpuErrors = await page.evaluate<GpuErrorRecord[]>(() => window.__PLASMA_DEBUG__!.getGpuErrors());
+      const cls = classifyAdapter(caps.backend, caps.adapterName);
+      audit.actualBackend = caps.backend;
+      audit.adapterName = cls.displayName;
+      audit.adapterType = cls.adapterType;
       return {caps, gpuErrors, consoleErrors, pageErrors, fullShot, cropShot, audit};
     } finally {
       await ctx.close();
@@ -1543,10 +1582,6 @@ async function runBallReadabilityScenario(
   const reasons: string[] = [];
   let status: VerdictStatus = 'PASS';
 
-  if (requestedBackend === 'webgpu' && bright.caps.backend !== 'webgpu') {
-    status = 'BLOCKED';
-    reasons.push(`Requested webgpu but got ${bright.caps.backend} (${bright.caps.adapterName}).`);
-  }
   const allCases = [
     ['bright-plume', bright],
     ['dark-control', dark],
@@ -1554,29 +1589,63 @@ async function runBallReadabilityScenario(
   ] as const;
 
   for (const [name, c] of allCases) {
+    if (requestedBackend === 'webgpu' && c.caps.backend !== 'webgpu') {
+      status = 'BLOCKED';
+      reasons.push(`${name}: requested webgpu but got ${c.caps.backend} (${c.caps.adapterName}); Canvas is never a WebGPU pass.`);
+    } else if (requestedBackend === 'canvas' && c.caps.backend !== 'cpu-fallback') {
+      status = 'FAIL';
+      reasons.push(`${name}: requested canvas fallback but got ${c.caps.backend} (${c.caps.adapterName}).`);
+    }
     if (c.gpuErrors.length > 0 || c.consoleErrors.length > 0 || c.pageErrors.length > 0) {
       status = 'FAIL';
       reasons.push(`${name}: runtime or GPU error during ball readability capture.`);
     }
-    if (c.audit.coreCenterLuma > 0.08) {
-      status = 'FAIL';
-      reasons.push(`${name}: ball dark core not opaque dark (${c.audit.coreCenterLuma})`);
-    }
-    if (c.audit.ringContinuousRatio < 0.95 || c.audit.ringMinLuma < 0.78) {
-      status = 'FAIL';
-      reasons.push(
-        `${name}: bright outline not continuous (brightAngles=${c.audit.ringDarkAngles}/${c.audit.ringSampleCount}, minRingLuma=${c.audit.ringMinLuma})`,
-      );
+
+    if (name === 'dark-control') {
+      // Dark control proves a continuous bright ring against an actually dark local background
+      if (c.audit.bgSampleMeanLuma > 0.22 || c.audit.bgSampleMaxLuma > 0.30) {
+        status = 'FAIL';
+        reasons.push(
+          `${name}: local background is not dark enough to test bright ring (bgMean=${c.audit.bgSampleMeanLuma}, bgMax=${c.audit.bgSampleMaxLuma})`,
+        );
+      }
+      if (c.audit.ringContinuousRatio < 0.95 || c.audit.ringMinLuma < 0.78 || c.audit.ringOverBgContrast < 0.55) {
+        status = 'FAIL';
+        reasons.push(
+          `${name}: bright outline failed against dark background (brightAngles=${c.audit.ringBrightAngles}/${c.audit.ringSampleCount}, minRingLuma=${c.audit.ringMinLuma}, contrast=${c.audit.ringOverBgContrast})`,
+        );
+      }
+      if (c.audit.coreCenterLuma > 0.08 || c.audit.coreMaxLuma > 0.10) {
+        status = 'FAIL';
+        reasons.push(`${name}: dark core not opaque dark (center=${c.audit.coreCenterLuma}, max=${c.audit.coreMaxLuma})`);
+      }
+    } else {
+      // Bright plume and goal flash prove an opaque dark core against an actually bright local background
+      // (deliberately NOT counting white background pixels as bright-ring evidence)
+      if (c.audit.bgSampleMeanLuma < 0.30 || c.audit.bgSampleMaxLuma < 0.38) {
+        status = 'FAIL';
+        reasons.push(
+          `${name}: local background is not bright enough to test dark core (bgMean=${c.audit.bgSampleMeanLuma}, bgMax=${c.audit.bgSampleMaxLuma})`,
+        );
+      }
+      if (c.audit.coreCenterLuma > 0.08 || c.audit.coreMaxLuma > 0.10 || c.audit.bgOverCoreContrast < 0.25) {
+        status = 'FAIL';
+        reasons.push(
+          `${name}: dark core washed out against bright background (center=${c.audit.coreCenterLuma}, max=${c.audit.coreMaxLuma}, bgMean=${c.audit.bgSampleMeanLuma}, contrast=${c.audit.bgOverCoreContrast})`,
+        );
+      }
     }
   }
 
+  const clsSummary = classifyAdapter(bright.caps.backend, bright.caps.adapterName);
   return {
     scenario: 'ball-readability',
     scenarioVersion: SCENARIO_VERSION,
     timingMode: 'fixed-step',
     requestedBackend,
     actualBackend: bright.caps.backend,
-    adapterName: bright.caps.adapterName,
+    adapterName: clsSummary.displayName,
+    adapterType: clsSummary.adapterType,
     status,
     reasons,
     effectiveSettings: {
