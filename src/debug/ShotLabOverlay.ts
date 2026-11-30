@@ -1,12 +1,12 @@
-import {BALL_MAX_SPEED, BALL_MIN_SPEED, BALL_MIN_VX} from '../config';
-import type {GameMode, PlaySubMode} from '../types';
+import { BALL_MAX_SPEED, BALL_MIN_SPEED, BALL_MIN_VX } from '../config';
+import type { PlaySubMode } from '../types';
 
 export interface ShotPreset {
   id: string;
   label: string;
   subMode: PlaySubMode;
   side: 'left' | 'right';
-  ball: {x: number; y: number; vx: number; vy: number};
+  ball: { x: number; y: number; vx: number; vy: number };
 }
 
 export const AB_SHOT_PRESETS: readonly ShotPreset[] = [
@@ -15,28 +15,28 @@ export const AB_SHOT_PRESETS: readonly ShotPreset[] = [
     label: 'Jet L58',
     subMode: '1p',
     side: 'left',
-    ball: {x: 0.56, y: 0.82, vx: -0.58, vy: 0.2668},
+    ball: { x: 0.56, y: 0.82, vx: -0.58, vy: 0.2668 },
   },
   {
     id: 'jet-l76',
     label: 'Jet L76',
     subMode: '1p',
     side: 'left',
-    ball: {x: 0.56, y: 0.82, vx: -0.76, vy: 0.3496},
+    ball: { x: 0.56, y: 0.82, vx: -0.76, vy: 0.3496 },
   },
   {
     id: 'jet-r58',
     label: 'Jet R58',
     subMode: '2p',
     side: 'right',
-    ball: {x: 0.44, y: 0.82, vx: 0.58, vy: 0.2668},
+    ball: { x: 0.44, y: 0.82, vx: 0.58, vy: 0.2668 },
   },
   {
     id: 'suction-release',
     label: 'Suction/Release',
     subMode: '1p',
     side: 'left',
-    ball: {x: 0.36, y: 0.5, vx: -0.48, vy: 0},
+    ball: { x: 0.36, y: 0.5, vx: -0.48, vy: 0 },
   },
 ];
 
@@ -44,24 +44,39 @@ export interface ShotLabOverlayDeps {
   getCouplingMult: () => number;
   setCouplingMult: (mult: number) => void;
   replayShot: (preset: ShotPreset) => void;
-  getBallSnapshot: () => {
-    x: number;
-    y: number;
-    vx: number;
-    vy: number;
-    mode: GameMode;
-    p1Score: number;
-    p2Score: number;
-  };
+  getBallVelocity: () => { vx: number; vy: number };
 }
 
 export interface ShotLabOverlayHandle {
   onFrame: () => void;
-  destroy: () => void;
+  onPaddleContact: (player: 1 | 2, speed: number) => void;
+  onGoal: (scorer: 1 | 2, speed: number) => void;
 }
+
+type ShotOutcome = 'IN FLIGHT' | 'SAVED' | 'MISSED' | 'SCORED';
 
 const BASELINE_MULT = 1.0;
 const CANDIDATE_MULT = 0.833333;
+
+const stopProp = (e: Event): void => {
+  e.stopPropagation();
+};
+const makeBtn = (label: string): HTMLButtonElement => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = label;
+  b.style.cssText = [
+    'padding:5px 9px',
+    'border-radius:6px',
+    'border:1px solid rgba(148,163,184,0.4)',
+    'background:rgba(30,41,59,0.85)',
+    'color:#f8fafc',
+    'font:inherit',
+    'cursor:pointer',
+    'min-height:30px',
+  ].join(';');
+  return b;
+};
 
 /**
  * Local-only dev/lab playable A/B bar (?ab=1). Tree-shaken out of public production builds.
@@ -72,14 +87,15 @@ export function mountShotLabOverlay(deps: ShotLabOverlayDeps): ShotLabOverlayHan
   let activePreset: ShotPreset = AB_SHOT_PRESETS[0];
 
   let frame = 0;
-  let reversalFrame = -1;
+  let eventFrame = 0;
+  let turnFrame = 0;
+  let lastVx = activePreset.ball.vx;
+  let contactThisFrame = false;
   let minAbsVx = Infinity;
   let minSpeed = Infinity;
   let maxSpeed = 0;
-  let outcome: 'IN FLIGHT' | 'SAVED' | 'MISSED' = 'IN FLIGHT';
+  let outcome: ShotOutcome = 'IN FLIGHT';
   let exitSpeed = 0;
-  let startP1 = 0;
-  let startP2 = 0;
 
   const bar = document.createElement('div');
   bar.id = 'plasma-ab-bar';
@@ -106,29 +122,9 @@ export function mountShotLabOverlay(deps: ShotLabOverlayDeps): ShotLabOverlayHan
     'max-width:96vw',
   ].join(';');
 
-  const stopProp = (e: Event): void => {
-    e.stopPropagation();
-  };
   bar.addEventListener('pointerdown', stopProp);
   bar.addEventListener('mousedown', stopProp);
-  bar.addEventListener('touchstart', stopProp, {passive: true});
-
-  const makeBtn = (label: string): HTMLButtonElement => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = label;
-    b.style.cssText = [
-      'padding:5px 9px',
-      'border-radius:6px',
-      'border:1px solid rgba(148,163,184,0.4)',
-      'background:rgba(30,41,59,0.85)',
-      'color:#f8fafc',
-      'font:inherit',
-      'cursor:pointer',
-      'min-height:30px',
-    ].join(';');
-    return b;
-  };
+  bar.addEventListener('touchstart', stopProp, { passive: true });
 
   const btnBase = makeBtn('Baseline (1.0×)');
   const btnCand = makeBtn('Candidate (0.833×)');
@@ -166,11 +162,11 @@ export function mountShotLabOverlay(deps: ShotLabOverlayDeps): ShotLabOverlayHan
   const triggerReplay = (): void => {
     deps.setCouplingMult(activeArm === 'baseline' ? BASELINE_MULT : CANDIDATE_MULT);
     deps.replayShot(activePreset);
-    const snap = deps.getBallSnapshot();
-    startP1 = snap.p1Score;
-    startP2 = snap.p2Score;
     frame = 0;
-    reversalFrame = -1;
+    eventFrame = 0;
+    turnFrame = 0;
+    lastVx = activePreset.ball.vx;
+    contactThisFrame = false;
     minAbsVx = Infinity;
     minSpeed = Infinity;
     maxSpeed = 0;
@@ -189,10 +185,13 @@ export function mountShotLabOverlay(deps: ShotLabOverlayDeps): ShotLabOverlayHan
           : maxSpeed >= BALL_MAX_SPEED - 0.002
             ? 'max_speed'
             : 'none';
-    const revStr = reversalFrame > 0 ? `rev@f${reversalFrame}` : 'rev:-';
-    const color = outcome === 'SAVED' ? '#4ade80' : outcome === 'MISSED' ? '#f87171' : '#93c5fd';
+    const event = eventFrame > 0 ? `event@f${eventFrame}` : 'event:-';
+    const turn = turnFrame > 0 ? ` | turn@f${turnFrame}` : '';
+    const color =
+      outcome === 'IN FLIGHT' ? '#93c5fd' : outcome === 'MISSED' ? '#f87171' : '#4ade80';
+    const speedLabel = outcome === 'IN FLIGHT' ? 'spd' : 'exit';
     statusEl.style.color = color;
-    statusEl.textContent = `${outcome} | ${revStr} | spd=${exitSpeed.toFixed(2)} | clamp=${clampTag}`;
+    statusEl.textContent = `${outcome} | ${event}${turn} | ${speedLabel}=${exitSpeed.toFixed(2)} | clamp=${clampTag}`;
   };
 
   btnBase.addEventListener('click', () => {
@@ -213,7 +212,7 @@ export function mountShotLabOverlay(deps: ShotLabOverlayDeps): ShotLabOverlayHan
   btnReplay.addEventListener('click', () => triggerReplay());
 
   const onKeyDown = (e: KeyboardEvent): void => {
-    if (e.code === 'KeyR' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    if (e.code === 'KeyR' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
       triggerReplay();
     }
   };
@@ -223,37 +222,38 @@ export function mountShotLabOverlay(deps: ShotLabOverlayDeps): ShotLabOverlayHan
   document.body.appendChild(bar);
   triggerReplay();
 
+  const defendingPlayer = (): 1 | 2 => (activePreset.side === 'left' ? 1 : 2);
+  const finish = (result: Exclude<ShotOutcome, 'IN FLIGHT'>, speed: number): void => {
+    if (outcome !== 'IN FLIGHT') return;
+    outcome = result;
+    eventFrame = frame + 1;
+    exitSpeed = speed;
+    renderStatus();
+  };
+
   return {
     onFrame: () => {
+      if (outcome !== 'IN FLIGHT') return;
       frame++;
-      const s = deps.getBallSnapshot();
-      const avx = Math.abs(s.vx);
-      const spd = Math.hypot(s.vx, s.vy);
-      if (avx < minAbsVx) minAbsVx = avx;
-      if (spd < minSpeed) minSpeed = spd;
-      if (spd > maxSpeed) maxSpeed = spd;
-      exitSpeed = spd;
-
-      if (outcome === 'IN FLIGHT') {
-        const reversed =
-          (activePreset.ball.vx < 0 && s.vx > 0) || (activePreset.ball.vx > 0 && s.vx < 0);
-        if (reversed) {
-          reversalFrame = frame;
-          outcome = 'SAVED';
-        } else {
-          const scoredAgainstSide =
-            (activePreset.side === 'left' && (s.x < 0.025 || s.p2Score > startP2)) ||
-            (activePreset.side === 'right' && (s.x > 0.975 || s.p1Score > startP1));
-          if (scoredAgainstSide) {
-            outcome = 'MISSED';
-          }
-        }
+      const { vx, vy } = deps.getBallVelocity();
+      if (!turnFrame && !contactThisFrame && vx * lastVx < 0 && vx * activePreset.ball.vx < 0) {
+        turnFrame = frame;
       }
+      if (vx !== 0) lastVx = vx;
+      contactThisFrame = false;
+      const speed = Math.hypot(vx, vy);
+      minAbsVx = Math.min(minAbsVx, Math.abs(vx));
+      minSpeed = Math.min(minSpeed, speed);
+      maxSpeed = Math.max(maxSpeed, speed);
+      exitSpeed = speed;
       renderStatus();
     },
-    destroy: () => {
-      window.removeEventListener('keydown', onKeyDown);
-      bar.remove();
+    onPaddleContact: (player, speed) => {
+      contactThisFrame = true;
+      if (player === defendingPlayer()) finish('SAVED', speed);
+    },
+    onGoal: (scorer, speed) => {
+      finish(scorer === defendingPlayer() ? 'SCORED' : 'MISSED', speed);
     },
   };
 }

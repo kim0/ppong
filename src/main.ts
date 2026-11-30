@@ -9,15 +9,16 @@ import {
   isLikelyMobile,
   parseRuntimeParams,
 } from './config';
-import {AudioEngine} from './audio/AudioEngine';
-import {PerfTracker} from './debug/PerfTracker';
-import {GameEngine} from './game/GameEngine';
-import {CanvasFluidFallback} from './gpu/CanvasFluidFallback';
-import {FluidRenderer} from './gpu/FluidRenderer';
-import {InputManager} from './input/InputManager';
-import {TouchOverlay} from './input/TouchOverlay';
-import {HudController} from './ui/HudController';
-import type {IFluidSimulation, PaletteId, RuntimeSimConfig} from './types';
+import { AudioEngine } from './audio/AudioEngine';
+import { PerfTracker } from './debug/PerfTracker';
+import type { ShotLabOverlayHandle } from './debug/ShotLabOverlay';
+import { GameEngine } from './game/GameEngine';
+import { CanvasFluidFallback } from './gpu/CanvasFluidFallback';
+import { FluidRenderer } from './gpu/FluidRenderer';
+import { InputManager } from './input/InputManager';
+import { TouchOverlay } from './input/TouchOverlay';
+import { HudController } from './ui/HudController';
+import type { IFluidSimulation, PaletteId, RuntimeSimConfig } from './types';
 
 async function bootstrap(): Promise<void> {
   const canvas = document.getElementById('plasma-canvas') as HTMLCanvasElement | null;
@@ -32,6 +33,7 @@ async function bootstrap(): Promise<void> {
   const simConfig: RuntimeSimConfig = defaultSimConfig(mobile, aspect);
 
   const autotestActive = __PLASMA_LAB_BRIDGE__ && boot.autotest;
+  const shotLabActive = __PLASMA_LAB_BRIDGE__ && boot.abLab;
 
   if (boot.gridOverride) {
     simConfig.gridW = boot.gridOverride.w;
@@ -43,7 +45,7 @@ async function bootstrap(): Promise<void> {
   if (boot.particlesOverride !== null) {
     simConfig.particles = boot.particlesOverride;
   }
-  if (autotestActive) {
+  if (autotestActive || shotLabActive) {
     simConfig.dynamicGuardrail = false;
   }
 
@@ -85,41 +87,15 @@ async function bootstrap(): Promise<void> {
     level: boot.initialLevel,
   });
 
-  let abOverlay: {onFrame: () => void; destroy: () => void} | null = null;
-  if ((__PLASMA_LAB_BRIDGE__ || import.meta.env.DEV) && boot.abLab) {
-    const {mountShotLabOverlay} = await import('./debug/ShotLabOverlay');
-    abOverlay = mountShotLabOverlay({
-      getCouplingMult: () => game.ballCouplingMultiplier,
-      setCouplingMult: (mult) => {
-        game.ballCouplingMultiplier = mult;
-      },
-      replayShot: (preset) => {
-        fluid.clearFluid(true);
-        game.reset({seed: boot.seed, mode: 'playing', subMode: preset.subMode, level: 1});
-        game.ball.x = preset.ball.x;
-        game.ball.y = preset.ball.y;
-        game.ball.vx = preset.ball.vx;
-        game.ball.vy = preset.ball.vy;
-        game.ball.serveTimer = 0;
-      },
-      getBallSnapshot: () => ({
-        x: game.ball.x,
-        y: game.ball.y,
-        vx: game.ball.vx,
-        vy: game.ball.vy,
-        mode: game.mode,
-        p1Score: game.p1Score,
-        p2Score: game.p2Score,
-      }),
-    });
-  }
+  let abOverlay: ShotLabOverlayHandle | null = null;
+  let lastTs = performance.now();
 
   if (boot.initialMode === 'sandbox') {
     game.sandbox.seedShowcaseEmitters();
   }
 
   // Layer lively opposing plasma streams on top of the full-canvas ambient swirl on Title
-  if (boot.initialMode === 'title') {
+  if (!shotLabActive && boot.initialMode === 'title') {
     fluid.queueSplat({x: 0.22, y: 0.42, vx: 4.5, vy: 1.4, rgb: [0.2, 0.75, 1.0], radius: 0.07});
     fluid.queueSplat({x: 0.78, y: 0.58, vx: -4.5, vy: -1.4, rgb: [1.0, 0.25, 0.65], radius: 0.07});
   }
@@ -188,7 +164,11 @@ async function bootstrap(): Promise<void> {
   });
 
   game.setEvents({
-    onPaddleHit: (_player, speed) => audio.playPaddleHit(speed),
+    onPaddleHit: (player, speed, exitSpeed) => {
+      abOverlay?.onPaddleContact(player, exitSpeed);
+      audio.playPaddleHit(speed);
+    },
+    onGoal: (scorer, exitSpeed) => abOverlay?.onGoal(scorer, exitSpeed),
     onWallBounce: () => audio.playWallBounce(),
     onShockwave: (_player, charge) => audio.playShockwave(charge),
     onLevelUp: (newLevel) => {
@@ -206,6 +186,30 @@ async function bootstrap(): Promise<void> {
       }
     },
   });
+
+  if (shotLabActive) {
+    const { mountShotLabOverlay } = await import('./debug/ShotLabOverlay');
+    abOverlay = mountShotLabOverlay({
+      getCouplingMult: () => game.ballCouplingMultiplier,
+      setCouplingMult: (mult) => {
+        game.ballCouplingMultiplier = mult;
+      },
+      replayShot: (preset) => {
+        input.resetForReplay();
+        fluid.clearFluid(true);
+        game.reset({
+          seed: boot.seed,
+          mode: 'playing',
+          subMode: preset.subMode,
+          level: 1,
+          resetClock: true,
+        });
+        Object.assign(game.ball, preset.ball, { serveTimer: 0 });
+        lastTs = performance.now();
+      },
+      getBallVelocity: () => game.ball,
+    });
+  }
 
   const hud = new HudController(hudRoot, {
     onPlayArcade: () => {
@@ -336,6 +340,7 @@ async function bootstrap(): Promise<void> {
     const probes = fluid.getLatestProbes();
 
     const uniforms = game.step(dt, polled.p1, polled.p2, probes, cfg, currentAspect);
+    abOverlay?.onFrame();
 
     const newProbes = await fluid.step(uniforms, game.sandbox.getEmitters(), syncReadback);
     const cpuStepMs = performance.now() - cpuStart;
@@ -351,7 +356,6 @@ async function bootstrap(): Promise<void> {
 
     const effectiveFrameMs =
       measuredFrameMs !== undefined ? Math.max(measuredFrameMs, cpuStepMs) : Math.max(dt * 1000, cpuStepMs);
-    abOverlay?.onFrame();
     perf.record(effectiveFrameMs, cpuStepMs, fluid.getLastGpuPassTimings());
     const guardrailPatch = perf.evaluateGuardrail(cfg, fluid.backend, mobile);
     if (guardrailPatch) {
@@ -456,7 +460,6 @@ async function bootstrap(): Promise<void> {
   // Render initial HUD immediately
   renderHud();
 
-  let lastTs = performance.now();
   let frameInFlight = false;
   let lastRenderedMode = game.mode;
 
@@ -480,7 +483,11 @@ async function bootstrap(): Promise<void> {
     if (!manualPaused && !steppingLock && !frameInFlight && (!frozenState || needsFrozenRedraw)) {
       frameInFlight = true;
       lastRenderedMode = game.mode;
-      void stepSingleFrame(autotestActive ? FIXED_DT : clampedDt, false, rawDt * 1000).finally(() => {
+      void stepSingleFrame(
+        autotestActive ? FIXED_DT : clampedDt,
+        shotLabActive,
+        rawDt * 1000,
+      ).finally(() => {
         frameInFlight = false;
         scheduleNext();
       });
@@ -494,7 +501,7 @@ async function bootstrap(): Promise<void> {
   };
 
   // Run one immediate deterministic frame so first paint is immediately lush swirling plasma
-  await stepSingleFrame(FIXED_DT, autotestActive);
+  await stepSingleFrame(FIXED_DT, autotestActive || shotLabActive);
   if (autotestActive) {
     manualPaused = true;
   }

@@ -211,6 +211,8 @@ export class CanvasFluidFallback implements IFluidSimulation {
   }
 
   clearFluid(reseedAmbient = false): void {
+    this.frameCounter = 0;
+    this.pendingSplats.length = 0;
     this.vx.fill(0);
     this.vy.fill(0);
     this.dyeR.fill(0);

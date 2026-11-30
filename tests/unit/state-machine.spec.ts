@@ -49,6 +49,44 @@ describe('GameEngine state machine invariants', () => {
     expect(engine.lastRunStats?.levelReached).toBe(1);
   });
 
+  it('resets the replay clock and probes while keeping the selected coupling', () => {
+    const engine = new GameEngine(1337);
+    const probes = { ...emptyProbeData(), ballVelX: 2 };
+    engine.ballCouplingMultiplier = 0.833333;
+    engine.startArcade();
+    engine.step(1 / 60, neutralInput, null, probes, defaultSimConfig(false));
+
+    engine.reset({ seed: 1337, mode: 'playing', resetClock: true });
+
+    const snap = engine.getDebugSnapshot();
+    expect(snap.time).toBe(0);
+    expect(snap.frameCount).toBe(0);
+    expect(snap.probes).toEqual(emptyProbeData());
+    expect(engine.ballCouplingMultiplier).toBe(0.833333);
+  });
+
+  it('reports contact and goal speeds before a new serve can replace them', () => {
+    const contacts: Array<{ player: number; speed: number }> = [];
+    const goals: Array<{ scorer: number; speed: number }> = [];
+    const engine = new GameEngine(1337, {
+      onPaddleHit: (player, _hitSpeed, speed) => contacts.push({ player, speed }),
+      onGoal: (scorer, speed) => goals.push({ scorer, speed }),
+    });
+    engine.startArcade();
+    const cfg = defaultSimConfig(false);
+
+    Object.assign(engine.ball, { x: 0.07, y: 0.5, vx: -1, vy: 0, serveTimer: 0 });
+    engine.step(1 / 60, neutralInput, null, emptyProbeData(), cfg);
+    expect(contacts).toEqual([{ player: 1, speed: expect.closeTo(1.075) }]);
+    expect(goals).toHaveLength(0);
+
+    Object.assign(engine.ball, { x: 0.005, y: 0.22, vx: -1.2, vy: 0, serveTimer: 0 });
+    engine.step(1 / 60, neutralInput, null, emptyProbeData(), cfg);
+    expect(contacts).toHaveLength(1);
+    expect(goals).toEqual([{ scorer: 2, speed: expect.closeTo(1.2) }]);
+    expect(engine.getDebugSnapshot().ball.speed).toBeCloseTo(0.58);
+  });
+
   it('toggles pause and sandbox cleanly restoring prior active mode', () => {
     const engine = new GameEngine(7);
     engine.startArcade(2);

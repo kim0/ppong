@@ -27,6 +27,7 @@ export interface BallStepInput {
 export interface BallStepEvents {
   paddleHit: 0 | 1 | 2;
   hitSpeed: number;
+  paddleExitSpeed: number;
   wallBounce: boolean;
   goal: -1 | 0 | 1; // -1 = left goal (P2 scored), +1 = right goal (P1 scored)
   shockwaveHit: boolean;
@@ -137,6 +138,7 @@ export function stepBallPhysics(input: BallStepInput): BallStepEvents {
   const events: BallStepEvents = {
     paddleHit: 0,
     hitSpeed: 0,
+    paddleExitSpeed: 0,
     wallBounce: false,
     goal: 0,
     shockwaveHit: false,
@@ -192,6 +194,8 @@ export function stepBallPhysics(input: BallStepInput): BallStepEvents {
       events.wallBounce = true;
     }
 
+    const previousHit = events.paddleHit;
+
     // 4. Swept Paddle 1 (left) collision
     const p1FaceX = p1.x + p1.halfWidth + rX;
     if (ball.vx < 0 && prevX >= p1.x - p1.halfWidth && ball.x <= p1FaceX) {
@@ -237,6 +241,10 @@ export function stepBallPhysics(input: BallStepInput): BallStepEvents {
     }
 
     sanitizeAndClampBall(ball);
+
+    if (events.paddleHit !== previousHit) {
+      events.paddleExitSpeed = Math.hypot(ball.vx, ball.vy);
+    }
 
     // 6. Goal check
     if (ball.x < -rX * 1.4) {
