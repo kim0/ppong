@@ -7,6 +7,7 @@ export interface InputCallbacks {
   onToggleSandbox: () => void;
   onToggleMute: () => void;
   onCyclePalette: () => void;
+  onCancelSuction: (player?: 1 | 2) => void;
   onTogglePerf: () => void;
   onSandboxPointerDown: (x: number, y: number) => void;
   onSandboxPointerMove: (x: number, y: number) => void;
@@ -21,15 +22,13 @@ interface TouchTrack {
   anchorX: number;
   currentX: number;
   currentY: number;
-  maxSuction: number;
-  prevDx: number;
+  suctionHeld: boolean;
 }
 
 interface DebugInputOverride {
   y?: number;
   jet?: number;
   suction?: number;
-  blast?: boolean;
 }
 
 function emptyInput(): PlayerInputState {
@@ -38,7 +37,6 @@ function emptyInput(): PlayerInputState {
     moveDir: 0,
     jet: 0,
     suction: 0,
-    blastTriggered: false,
   };
 }
 
@@ -58,10 +56,6 @@ export class InputManager {
 
   // Touch state (multi-touch ready)
   private touches = new Map<number, TouchTrack>();
-  private lastTapTimeP1 = 0;
-  private lastTapTimeP2 = 0;
-  private pendingBlastP1 = false;
-  private pendingBlastP2 = false;
 
   // Split-thumb buttons (when split-thumb scheme enabled)
   private splitJetHeld = false;
@@ -117,22 +111,19 @@ export class InputManager {
 
   setControlScheme(scheme: ControlScheme): void {
     this.scheme = scheme;
-    this.splitJetHeld = false;
-    this.splitSuctionHeld = false;
+    this.clearHeld();
   }
 
   getControlScheme(): ControlScheme {
     return this.scheme;
   }
 
-  setSplitZoneState(zone: 'jet' | 'suction', active: boolean): void {
+  setSplitZoneState(zone: 'jet' | 'suction', active: boolean, cancelled = false): void {
     this.cb.onFirstUserGesture();
     if (zone === 'jet') {
       this.splitJetHeld = active;
     } else {
-      if (this.splitSuctionHeld && !active) {
-        this.pendingBlastP1 = true;
-      }
+      if (cancelled && this.splitSuctionHeld) this.cb.onCancelSuction(1);
       this.splitSuctionHeld = active;
     }
   }
@@ -152,15 +143,12 @@ export class InputManager {
     this.touches.clear();
     this.splitJetHeld = false;
     this.splitSuctionHeld = false;
-    this.pendingBlastP1 = false;
-    this.pendingBlastP2 = false;
+    this.cb.onCancelSuction();
   }
 
   resetForReplay(): void {
     this.clearHeld();
     this.mouseY = null;
-    this.lastTapTimeP1 = -Infinity;
-    this.lastTapTimeP2 = -Infinity;
     this.debugP1 = null;
     this.debugP2 = null;
   }
@@ -216,14 +204,7 @@ export class InputManager {
       e.preventDefault();
     }
 
-    if (e.code === 'ShiftLeft' || e.code === 'KeyQ') {
-      this.pendingBlastP1 = true;
-    }
-    if (e.code === 'ShiftRight' || e.code === 'Slash') {
-      this.pendingBlastP2 = true;
-    }
-
-    this.keys.add(e.code);
+    if (!e.repeat) this.keys.add(e.code);
   }
 
   private onKeyUp(e: KeyboardEvent): void {
@@ -253,28 +234,13 @@ export class InputManager {
     const subMode = this.cb.getSubMode();
     const side: 1 | 2 = subMode === '2p' && norm.x >= 0.5 ? 2 : 1;
 
-    // Quick double-tap -> instant medium shockwave blast
-    const now = performance.now();
-    if (side === 1) {
-      if (now - this.lastTapTimeP1 < 270) {
-        this.pendingBlastP1 = true;
-      }
-      this.lastTapTimeP1 = now;
-    } else {
-      if (now - this.lastTapTimeP2 < 270) {
-        this.pendingBlastP2 = true;
-      }
-      this.lastTapTimeP2 = now;
-    }
-
     this.touches.set(e.pointerId, {
       id: e.pointerId,
       side,
       anchorX: e.clientX,
       currentX: e.clientX,
       currentY: norm.y,
-      maxSuction: 0,
-      prevDx: 0,
+      suctionHeld: false,
     });
   }
 
@@ -294,16 +260,6 @@ export class InputManager {
 
     const track = this.touches.get(e.pointerId);
     if (!track) return;
-    const dx = e.clientX - track.anchorX;
-    // Detect snap-right (P1) or snap-left (P2) while charged to trigger shockwave
-    const facing = track.side === 1 ? 1 : -1;
-    const snapDelta = (dx - track.prevDx) * facing;
-    if (track.maxSuction > 0.25 && snapDelta > 26) {
-      if (track.side === 1) this.pendingBlastP1 = true;
-      else this.pendingBlastP2 = true;
-      track.maxSuction = 0;
-    }
-    track.prevDx = dx;
     track.currentX = e.clientX;
     track.currentY = norm.y;
   }
@@ -315,11 +271,20 @@ export class InputManager {
     }
 
     if (e.pointerType === 'mouse') {
+      if (e.type === 'pointercancel') {
+        this.mouseLeft = false;
+        if (this.mouseRight) this.cb.onCancelSuction(this.cb.getSubMode() === '2p' ? 2 : 1);
+        this.mouseRight = false;
+      }
       if (e.button === 0) this.mouseLeft = false;
       if (e.button === 2) this.mouseRight = false;
       return;
     }
 
+    if (e.type === 'pointercancel') {
+      const track = this.touches.get(e.pointerId);
+      if (track?.suctionHeld) this.cb.onCancelSuction(track.side);
+    }
     this.touches.delete(e.pointerId);
   }
 
@@ -370,12 +335,12 @@ export class InputManager {
       if (this.scheme === 'gesture' || subMode === '2p') {
         const facing = track.side === 1 ? 1 : -1;
         const pushPx = (track.currentX - track.anchorX) * facing;
-        if (pushPx > 24) {
+        // Moving back starts the pull. Lift to release, even if the finger moves forward again.
+        if (pushPx < -28) track.suctionHeld = true;
+        if (track.suctionHeld) {
+          target.suction = 1;
+        } else if (pushPx > 24) {
           target.jet = Math.max(target.jet, Math.min(1, (pushPx - 24) / 72));
-        } else if (pushPx < -24) {
-          const suc = Math.min(1, (-pushPx - 24) / 72);
-          target.suction = Math.max(target.suction, suc);
-          track.maxSuction = Math.max(track.maxSuction, suc);
         }
       }
     }
@@ -386,34 +351,16 @@ export class InputManager {
       if (this.splitSuctionHeld) p1.suction = 1;
     }
 
-    // 5. Edge-triggered blasts
-    if (this.pendingBlastP1) {
-      p1.blastTriggered = true;
-      this.pendingBlastP1 = false;
-    }
-    if (p2 && this.pendingBlastP2) {
-      p2.blastTriggered = true;
-      this.pendingBlastP2 = false;
-    }
-
-    // 6. Debug overrides take priority for deterministic verification
+    // 5. Debug overrides take priority for deterministic verification
     if (this.debugP1) {
       if (this.debugP1.y !== undefined) p1.targetY = this.debugP1.y;
       if (this.debugP1.jet !== undefined) p1.jet = this.debugP1.jet;
       if (this.debugP1.suction !== undefined) p1.suction = this.debugP1.suction;
-      if (this.debugP1.blast) {
-        p1.blastTriggered = true;
-        this.debugP1.blast = false;
-      }
     }
     if (p2 && this.debugP2) {
       if (this.debugP2.y !== undefined) p2.targetY = this.debugP2.y;
       if (this.debugP2.jet !== undefined) p2.jet = this.debugP2.jet;
       if (this.debugP2.suction !== undefined) p2.suction = this.debugP2.suction;
-      if (this.debugP2.blast) {
-        p2.blastTriggered = true;
-        this.debugP2.blast = false;
-      }
     }
 
     return {p1, p2};

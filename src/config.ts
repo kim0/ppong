@@ -31,12 +31,13 @@ export const MAX_FRAME_DT = 0.05;
 export const JET_FORCE = 6.5;
 export const SUCTION_STRENGTH = 5.2;
 export const SUCTION_RADIUS = 0.34;
-export const SUCTION_CHARGE_TIME = 0.65;
-export const SUCTION_RELEASE_THRESHOLD = 0.15;
+export const SUCTION_CHARGE_TIME = 1.7;
+export const SUCTION_RELEASE_THRESHOLD = 0.30;
 export const SHOCKWAVE_MIN_IMPULSE = 4.0;
 export const SHOCKWAVE_MAX_IMPULSE = 14.0;
 export const SHOCKWAVE_RADIUS = 0.28;
 export const SHOCKWAVE_VISUAL_DURATION = 0.32;
+export const BLAST_METER_DECAY_PER_SEC = 0.5;
 export const GOAL_FLASH_DURATION = 0.24;
 
 // Gameplay rules

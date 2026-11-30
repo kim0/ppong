@@ -13,6 +13,7 @@ function makePaddle(y = 0.5): PaddleState {
     halfHeight: PADDLE_HALF_H,
     action: {jet: 0, suction: 0, blastImpulse: 0, suctionCharge: 0},
     shockwaveAge: -1,
+    blastMeterResidual: 0,
     hitFlash: 0,
   };
 }
@@ -42,7 +43,7 @@ describe('AIController progressive scaling and tactics', () => {
     }
   });
 
-  it('uses defensive suction and shockwave counter at Level 2+ against fast incoming balls', () => {
+  it('pulls on approach then releases at Level 2+ against fast incoming balls', () => {
     const ai = new AIController();
     const paddle = makePaddle(0.5);
     const ball: BallState = {
@@ -59,9 +60,9 @@ describe('AIController progressive scaling and tactics', () => {
     const decFar = ai.decide(ball, paddle, emptyProbeData(), 3, 1 / 60, 2);
     expect(decFar.suction).toBeGreaterThan(0.5);
 
-    paddle.action.suctionCharge = 0.4;
+    paddle.action.suction = decFar.suction;
     ball.x = 0.86;
     const decClose = ai.decide(ball, paddle, emptyProbeData(), 3, 1 / 60, 2);
-    expect(decClose.blastTriggered).toBe(true);
+    expect(decClose.suction).toBe(0);
   });
 });

@@ -12,6 +12,7 @@ import {
   PADDLE_MIN_Y,
   SERVE_DELAY_SEC,
   SHOCKWAVE_VISUAL_DURATION,
+  BLAST_METER_DECAY_PER_SEC,
   STARTING_LIVES,
   SUCTION_CHARGE_TIME,
   SUCTION_RELEASE_THRESHOLD,
@@ -93,6 +94,7 @@ function makePaddle(x: number): PaddleState {
     halfHeight: PADDLE_HALF_H,
     action: {jet: 0, suction: 0, blastImpulse: 0, suctionCharge: 0},
     shockwaveAge: -1,
+    blastMeterResidual: 0,
     hitFlash: 0,
   };
 }
@@ -140,8 +142,6 @@ export class GameEngine {
 
   private events: GameEvents;
   private latestProbes: ProbeData = emptyProbeData();
-  private prevP1Suction = false;
-  private prevP2Suction = false;
 
   constructor(seed = 1337, events: GameEvents = {}) {
     this.rng = new SeededRng(seed);
@@ -183,8 +183,6 @@ export class GameEngine {
     this.lastRunStats = null;
     this.p1 = makePaddle(P1_X);
     this.p2 = makePaddle(P2_X);
-    this.prevP1Suction = false;
-    this.prevP2Suction = false;
     this.aiP1.reset();
     this.aiP2.reset();
 
@@ -202,6 +200,7 @@ export class GameEngine {
   }
 
   setMode(mode: GameMode): void {
+    if (this.mode === 'playing' && mode !== 'playing') this.cancelSuction();
     if (mode === 'sandbox' && this.mode !== 'sandbox') {
       this.previousNonSandboxMode = this.mode === 'gameover' ? 'title' : this.mode;
     }
@@ -248,13 +247,25 @@ export class GameEngine {
     this.rally = 0;
   }
 
+  cancelSuction(player?: 1 | 2): void {
+    if (player !== 2) {
+      this.p1.action.suction = 0;
+      this.p1.action.suctionCharge = 0;
+      this.p1.blastMeterResidual = 0;
+    }
+    if (player !== 1) {
+      this.p2.action.suction = 0;
+      this.p2.action.suctionCharge = 0;
+      this.p2.blastMeterResidual = 0;
+    }
+  }
+
   private updatePaddle(
     paddle: PaddleState,
     input: PlayerInputState,
-    wasSuction: boolean,
     dt: number,
     playerNum: 1 | 2,
-  ): boolean {
+  ): void {
     const prevY = paddle.y;
     if (input.targetY !== null && Number.isFinite(input.targetY)) {
       const clamped = clamp(input.targetY, PADDLE_MIN_Y, PADDLE_MAX_Y);
@@ -265,34 +276,25 @@ export class GameEngine {
     }
     paddle.vy = dt > 1e-4 ? (paddle.y - prevY) / dt : 0;
 
-    // Reset 1-frame blast impulse
-    paddle.action.blastImpulse = 0;
-
+    const action = paddle.action;
+    const heldCharge = action.suction > 0 ? action.suctionCharge : 0;
     const suctionActive = input.suction > 0.05;
-    const jetActive = !suctionActive && input.jet > 0.05;
 
-    paddle.action.jet = jetActive ? clamp(input.jet, 0, 1) : 0;
-    paddle.action.suction = suctionActive ? clamp(input.suction, 0, 1) : 0;
+    action.jet = !suctionActive && input.jet > 0.05 ? clamp(input.jet, 0, 1) : 0;
+    action.suction = suctionActive ? clamp(input.suction, 0, 1) : 0;
+    action.suctionCharge = 0;
 
     if (suctionActive) {
-      paddle.action.suctionCharge = clamp(
-        paddle.action.suctionCharge + dt / SUCTION_CHARGE_TIME,
-        0,
-        1,
-      );
-    }
-
-    const releasedSuction =
-      wasSuction && !suctionActive && paddle.action.suctionCharge > SUCTION_RELEASE_THRESHOLD;
-    if (input.blastTriggered || releasedSuction) {
-      const charge = Math.max(paddle.action.suctionCharge, input.blastTriggered ? 0.35 : 0);
-      paddle.action.blastImpulse = 1.0;
-      paddle.action.suctionCharge = charge;
+      paddle.blastMeterResidual = 0;
+      action.suctionCharge = clamp(heldCharge + (dt * action.suction) / SUCTION_CHARGE_TIME, 0, 1);
+    } else if (heldCharge >= SUCTION_RELEASE_THRESHOLD) {
+      // The fluid and ball use the released charge this frame. A new hold starts empty.
+      action.blastImpulse = heldCharge;
+      paddle.blastMeterResidual = heldCharge;
+      action.suctionCharge = heldCharge;
       paddle.shockwaveAge = 0;
-      this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.35 + charge * 0.35);
-      this.events.onShockwave?.(playerNum, charge);
-    } else if (!suctionActive) {
-      paddle.action.suctionCharge = Math.max(0, paddle.action.suctionCharge - dt * 2.4);
+      this.shakeTrauma = Math.min(1, this.shakeTrauma + heldCharge * 0.7);
+      this.events.onShockwave?.(playerNum, heldCharge);
     }
 
     if (paddle.shockwaveAge >= 0) {
@@ -302,8 +304,6 @@ export class GameEngine {
       }
     }
     paddle.hitFlash = Math.max(0, paddle.hitFlash - dt * 8);
-
-    return suctionActive;
   }
 
   private handleGoal(scorer: -1 | 1): void {
@@ -387,6 +387,14 @@ export class GameEngine {
   ): SimUniformsData {
     this.latestProbes = probes;
     const safeDt = clamp(Number.isFinite(dt) ? dt : 1 / 60, 0, 0.05);
+    for (const paddle of [this.p1, this.p2]) {
+      // The fluid still steps during hitstop. Never resend a release.
+      if (paddle.action.blastImpulse > 0) paddle.action.suctionCharge = 0;
+      paddle.action.blastImpulse = 0;
+      if (paddle.blastMeterResidual > 0) {
+        paddle.blastMeterResidual = Math.max(0, paddle.blastMeterResidual - safeDt * BLAST_METER_DECAY_PER_SEC);
+      }
+    }
 
     if (this.mode !== 'paused' && this.mode !== 'gameover') {
       this.time += safeDt;
@@ -422,8 +430,8 @@ export class GameEngine {
           effP2 = this.aiP2.compute(this.ball, this.p2, probes, this.level, safeDt, 2);
         }
 
-        this.prevP1Suction = this.updatePaddle(this.p1, effP1, this.prevP1Suction, safeDt, 1);
-        this.prevP2Suction = this.updatePaddle(this.p2, effP2, this.prevP2Suction, safeDt, 2);
+        this.updatePaddle(this.p1, effP1, safeDt, 1);
+        this.updatePaddle(this.p2, effP2, safeDt, 2);
 
         const physEvents = stepBallPhysics({
           ball: this.ball,

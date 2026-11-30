@@ -18,7 +18,7 @@ export interface DebugBridgeDeps {
   stepFrames: (frames: number, dt?: number) => Promise<DebugSnapshot>;
   setInput: (
     player: 1 | 2,
-    input: {y?: number; jet?: number; suction?: number; blast?: boolean},
+    input: {y?: number; jet?: number; suction?: number},
   ) => void;
   setBallState: (ball: {
     x?: number;

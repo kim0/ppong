@@ -114,7 +114,7 @@ function applyDirectPaddleField(
       (SHOCKWAVE_MIN_IMPULSE + (SHOCKWAVE_MAX_IMPULSE - SHOCKWAVE_MIN_IMPULSE) * charge) *
       paddle.action.blastImpulse *
       falloff *
-      0.11;
+      0.073;
     const ox = (dx / nd) * 0.55 + facingDir * 0.85;
     const oy = (dy / nd) * 0.55;
     const olen = Math.hypot(ox, oy) || 1;

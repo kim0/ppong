@@ -30,7 +30,7 @@ export interface FluidSplat {
 export interface PlayerAction {
   jet: number; // 0..1
   suction: number; // 0..1
-  blastImpulse: number; // 0..1 (1-frame trigger)
+  blastImpulse: number; // 0..1 (release strength for one frame)
   suctionCharge: number; // 0..1
 }
 
@@ -39,7 +39,6 @@ export interface PlayerInputState {
   moveDir: number; // -1..+1 keyboard velocity
   jet: number; // 0..1
   suction: number; // 0..1
-  blastTriggered: boolean; // edge trigger
 }
 
 export interface PaddleState {
@@ -50,6 +49,7 @@ export interface PaddleState {
   halfHeight: number;
   action: PlayerAction;
   shockwaveAge: number; // 0..0.35, < 0 inactive
+  blastMeterResidual: number; // 0..1 display only
   hitFlash: number; // 0..1
 }
 
@@ -369,7 +369,7 @@ export interface PlasmaDebugAPI {
   step(frames: number, dt?: number): Promise<DebugSnapshot>;
   setInput(
     player: 1 | 2,
-    input: { y?: number; jet?: number; suction?: number; blast?: boolean },
+    input: { y?: number; jet?: number; suction?: number },
   ): void;
   setBallState(ball: { x?: number; y?: number; vx?: number; vy?: number; serveTimer?: number }): void;
   injectSplat(

@@ -145,6 +145,7 @@ async function bootstrap(): Promise<void> {
     onToggleMute: () => {
       audio.toggleMute();
     },
+    onCancelSuction: (player) => game.cancelSuction(player),
     onCyclePalette: () => {
       const next = ((fluid.getConfig().paletteId + 1) % 4) as PaletteId;
       fluid.updateConfig({paletteId: next});
@@ -157,10 +158,6 @@ async function bootstrap(): Promise<void> {
     onSandboxPointerUp: (x, y) => game.sandbox.onPointerUp(x, y),
     getMode: () => game.mode,
     getSubMode: () => game.subMode,
-  });
-
-  const touchOverlay = new TouchOverlay(hudRoot, {
-    onSplitZone: (zone, active) => input.setSplitZoneState(zone, active),
   });
 
   game.setEvents({
@@ -302,6 +299,10 @@ async function bootstrap(): Promise<void> {
     },
   });
 
+  const touchOverlay = new TouchOverlay(hudRoot, {
+    onSplitZone: (zone, active, cancelled) => input.setSplitZoneState(zone, active, cancelled),
+  });
+
   const renderHud = (): void => {
     const cfg = fluid.getConfig();
     hud.render({
@@ -311,6 +312,10 @@ async function bootstrap(): Promise<void> {
       lives: game.lives,
       p1Score: game.p1Score,
       p2Score: game.p2Score,
+      p1Charge: game.p1.action.suction > 0 ? game.p1.action.suctionCharge : 0,
+      p2Charge: game.p2.action.suction > 0 ? game.p2.action.suctionCharge : 0,
+      p1BlastResidual: game.p1.blastMeterResidual,
+      p2BlastResidual: game.p2.blastMeterResidual,
       levelToastTimer: game.levelToastTimer,
       muted: audio.isMuted(),
       paletteId: cfg.paletteId,

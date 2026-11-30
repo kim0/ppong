@@ -1,7 +1,7 @@
 import type {ControlScheme, GameMode, PlaySubMode} from '../types';
 
 export interface TouchOverlayCallbacks {
-  onSplitZone: (zone: 'jet' | 'suction', active: boolean) => void;
+  onSplitZone: (zone: 'jet' | 'suction', active: boolean, cancelled?: boolean) => void;
 }
 
 /**
@@ -43,18 +43,17 @@ export class TouchOverlay {
 
     const sucBtn = document.createElement('button');
     sucBtn.type = 'button';
-    sucBtn.setAttribute('aria-label', 'Vacuum and Shockwave');
+    sucBtn.setAttribute('aria-label', 'Hold to pull, release to blast');
     sucBtn.className =
       'w-20 h-24 rounded-xl border border-white/25 bg-black/45 text-white/85 text-xs font-semibold tracking-wider uppercase active:bg-white/20 transition-colors';
-    sucBtn.textContent = 'Vacuum';
+    sucBtn.textContent = 'Hold to pull';
     sucBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      sucBtn.setPointerCapture(e.pointerId);
       this.cb.onSplitZone('suction', true);
     });
-    const endSuc = (): void => this.cb.onSplitZone('suction', false);
-    sucBtn.addEventListener('pointerup', endSuc);
-    sucBtn.addEventListener('pointercancel', endSuc);
-    sucBtn.addEventListener('pointerleave', endSuc);
+    sucBtn.addEventListener('pointerup', () => this.cb.onSplitZone('suction', false));
+    sucBtn.addEventListener('lostpointercapture', () => this.cb.onSplitZone('suction', false, true));
 
     this.splitContainer.append(jetBtn, sucBtn);
 

@@ -22,6 +22,7 @@ function makePaddle(x: number, y = 0.5): PaddleState {
     halfHeight: PADDLE_HALF_H,
     action: {jet: 0, suction: 0, blastImpulse: 0, suctionCharge: 0},
     shockwaveAge: -1,
+    blastMeterResidual: 0,
     hitFlash: 0,
   };
 }

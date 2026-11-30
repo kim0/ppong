@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {STARTING_LIVES, defaultSimConfig} from '../../src/config';
+import {STARTING_LIVES, SUCTION_CHARGE_TIME, defaultSimConfig} from '../../src/config';
 import {GameEngine} from '../../src/game/GameEngine';
 import {emptyProbeData} from '../../src/types';
 
@@ -8,7 +8,6 @@ const neutralInput = {
   moveDir: 0,
   jet: 0,
   suction: 0,
-  blastTriggered: false,
 };
 
 describe('GameEngine state machine invariants', () => {
@@ -85,6 +84,48 @@ describe('GameEngine state machine invariants', () => {
     expect(contacts).toHaveLength(1);
     expect(goals).toEqual([{ scorer: 2, speed: expect.closeTo(1.2) }]);
     expect(engine.getDebugSnapshot().ball.speed).toBeCloseTo(0.58);
+  });
+
+  it('requires a fresh suction hold for each blast and consumes the release in one frame', () => {
+    const releases: number[] = [];
+    const engine = new GameEngine(1337, {
+      onShockwave: (player, charge) => {
+        if (player === 1) releases.push(charge);
+      },
+    });
+    engine.startTwoPlayer();
+    const cfg = defaultSimConfig(false);
+    const probes = emptyProbeData();
+    const step = (input = neutralInput) => engine.step(1 / 60, input, neutralInput, probes, cfg);
+    const pull = {...neutralInput, suction: 1};
+
+    for (let i = 0; i < 5; i++) step(pull);
+    step();
+    expect(releases).toEqual([]);
+    expect(engine.p1.action.suctionCharge).toBe(0);
+
+    for (let i = 0; i < Math.ceil(SUCTION_CHARGE_TIME * 60) + 1; i++) step(pull);
+    step();
+    expect(releases).toEqual([1]);
+    expect(engine.p1.action.blastImpulse).toBe(1);
+    expect(engine.p1.blastMeterResidual).toBe(1);
+    for (let i = 0; i < 60; i++) step();
+    expect(engine.p1.blastMeterResidual).toBeCloseTo(0.5);
+    expect(engine.p1.action.suctionCharge).toBe(0);
+    step(pull);
+    expect(engine.p1.blastMeterResidual).toBe(0);
+    expect(engine.p1.action.blastImpulse).toBe(0);
+    expect(engine.p1.action.suctionCharge).toBeLessThan(0.03);
+    step();
+    expect(releases).toEqual([1]);
+
+    for (let i = 0; i < 40; i++) step(pull);
+    engine.cancelSuction(1);
+    step();
+    expect(releases).toEqual([1]);
+    expect(engine.p1.action.suctionCharge).toBe(0);
+    step({...neutralInput, jet: 1});
+    expect(engine.p1.action.jet).toBe(1);
   });
 
   it('toggles pause and sandbox cleanly restoring prior active mode', () => {

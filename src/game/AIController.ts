@@ -1,7 +1,6 @@
 import {
   PADDLE_MAX_Y,
   PADDLE_MIN_Y,
-  SUCTION_RELEASE_THRESHOLD,
   aiMaxSpeedForLevel,
   fluidCouplingForLevel,
 } from '../config';
@@ -11,7 +10,6 @@ export interface AIDecision {
   targetY: number;
   jet: number;
   suction: number;
-  blastTriggered: boolean;
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -25,13 +23,11 @@ function clamp(v: number, lo: number, hi: number): number {
 export class AIController {
   private smoothedTargetY = 0.5;
   private jetCooldown = 0;
-  private suctionHoldTimer = 0;
   private wanderPhase = 0;
 
   reset(): void {
     this.smoothedTargetY = 0.5;
     this.jetCooldown = 0;
-    this.suctionHoldTimer = 0;
     this.wanderPhase = 0;
   }
 
@@ -49,7 +45,6 @@ export class AIController {
       moveDir: 0,
       jet: decision.jet,
       suction: decision.suction,
-      blastTriggered: decision.blastTriggered,
     };
   }
 
@@ -100,33 +95,17 @@ export class AIController {
 
     let jet = 0;
     let suction = 0;
-    let blastTriggered = false;
 
     const ballSpeed = Math.hypot(ball.vx, ball.vy);
     const yAlign = Math.abs(ball.y - paddle.y);
 
-    // Level 2+: Defensive vacuum + shockwave counter on fast incoming shots
-    if (level >= 2 && incoming && distX < 0.32 && ballSpeed > 0.72 && yAlign < 0.22) {
-      if (distX > 0.12) {
-        suction = clamp(0.65 + level * 0.05, 0, 1);
-        this.suctionHoldTimer += dt;
-      } else if (
-        paddle.action.suctionCharge > SUCTION_RELEASE_THRESHOLD ||
-        this.suctionHoldTimer > 0.14
-      ) {
-        blastTriggered = true;
-        suction = 0;
-        this.suctionHoldTimer = 0;
-      }
-    } else if (this.suctionHoldTimer > 0) {
-      if (paddle.action.suctionCharge > SUCTION_RELEASE_THRESHOLD && distX < 0.25) {
-        blastTriggered = true;
-      }
-      this.suctionHoldTimer = 0;
+    // Level 2+: Pull on approach and let go when the ball gets close.
+    if (level >= 2 && incoming && distX > 0.12 && distX < 0.32 && ballSpeed > 0.72 && yAlign < 0.22) {
+      suction = clamp(0.65 + level * 0.05, 0, 1);
     }
 
     // Level 3+: Plasma jets during volleys and sweeping eddies
-    if (suction === 0 && !blastTriggered) {
+    if (suction === 0 && paddle.action.suction === 0) {
       if (level >= 3 && !incoming && distX < 0.65 && this.jetCooldown <= 0) {
         jet = clamp(0.55 + Math.min(level - 3, 6) * 0.08, 0, 1);
         if (Math.sin(this.wanderPhase * 2.1) < -0.55) {
@@ -144,7 +123,6 @@ export class AIController {
       targetY: this.smoothedTargetY,
       jet,
       suction,
-      blastTriggered,
     };
   }
 }

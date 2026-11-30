@@ -20,12 +20,12 @@ test('Fluid jet deflects ball trajectory, shockwave repels, and level-up shifts 
     dbg.setBallState({x: 0.4, y: 0.5, vx: 0.4, vy: 0, serveTimer: 0});
     const fluidSnap = await dbg.step(25);
 
-    // 3. P1 Shockwave repulsion
+    // 3. P1 repulsion from a fully charged release
     dbg.reset({seed: 1337, mode: 'playing', level: 1});
     dbg.setInput(1, {y: 0.5, suction: 1});
-    await dbg.step(20);
-    dbg.setBallState({x: 0.14, y: 0.5, vx: -0.4, vy: 0, serveTimer: 0});
-    dbg.setInput(1, {y: 0.5, suction: 0, blast: true});
+    const fullCharge = (await dbg.step(104)).p1.charge;
+    dbg.setBallState({x: 0.12, y: 0.5, vx: -0.35, vy: 0, serveTimer: 0});
+    dbg.setInput(1, {y: 0.5, suction: 0});
     const blastSnap = await dbg.step(4);
 
     // 4. Level-Up + Audio semitone shift
@@ -34,10 +34,11 @@ test('Fluid jet deflects ball trajectory, shockwave repels, and level-up shifts 
     const lvlSnap = await dbg.step(4);
     const audio = dbg.getAudioTelemetry();
 
-    return {controlSnap, fluidSnap, blastSnap, lvlSnap, audio};
+    return {controlSnap, fluidSnap, fullCharge, blastSnap, lvlSnap, audio};
   });
 
   expect(Math.abs(coupling.fluidSnap.ball.vy - coupling.controlSnap.ball.vy)).toBeGreaterThan(0.05);
+  expect(coupling.fullCharge).toBe(1);
   expect(coupling.blastSnap.ball.vx).toBeGreaterThan(0.1);
   expect(coupling.lvlSnap.level).toBe(2);
   expect(coupling.audio.semitoneShift).toBe(1);

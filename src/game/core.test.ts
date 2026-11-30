@@ -24,7 +24,7 @@ test('SimUniforms writer packs 176 bytes cleanly without NaN', () => {
   engine.startArcade(1);
   const u = engine.step(
     1 / 60,
-    {targetY: 0.5, moveDir: 0, jet: 1, suction: 0, blastTriggered: false},
+    {targetY: 0.5, moveDir: 0, jet: 1, suction: 0},
     null,
     emptyProbeData(),
     cfg,
@@ -56,6 +56,7 @@ test('BallPhysics respects speed, Y-bounds, and lateral fluid deflection', () =>
     halfHeight: PADDLE_HALF_H,
     action: {jet: 0, suction: 0, blastImpulse: 0, suctionCharge: 0},
     shockwaveAge: -1,
+    blastMeterResidual: 0,
     hitFlash: 0,
   };
   const p2 = {...p1, x: P2_X, action: {...p1.action}};
@@ -84,7 +85,7 @@ test('GameEngine arcade progression and music pitch scaling match spec', () => {
   engine.p2.y = 0.1;
   engine.step(
     1 / 60,
-    {targetY: null, moveDir: 0, jet: 0, suction: 0, blastTriggered: false},
+    {targetY: null, moveDir: 0, jet: 0, suction: 0},
     null,
     emptyProbeData(),
     cfg,

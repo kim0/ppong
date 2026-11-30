@@ -1,4 +1,4 @@
-import {PALETTE_NAMES, STARTING_LIVES} from '../config';
+import {PALETTE_NAMES, STARTING_LIVES, SUCTION_RELEASE_THRESHOLD} from '../config';
 import type {
   ControlScheme,
   GameMode,
@@ -34,6 +34,10 @@ export interface HudViewState {
   lives: number;
   p1Score: number;
   p2Score: number;
+  p1Charge: number;
+  p2Charge: number;
+  p1BlastResidual: number;
+  p2BlastResidual: number;
   levelToastTimer: number;
   muted: boolean;
   paletteId: PaletteId;
@@ -55,6 +59,23 @@ function el<K extends keyof HTMLElementTagNameMap>(
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+function createBlastMeter(label: string) {
+  const row = el(
+    'div',
+    'flex items-center gap-2 rounded-md border border-white/25 bg-black/75 px-2.5 py-1.5 text-[11px] text-white tabular-nums',
+  );
+  const title = el('span', 'font-semibold', label);
+  const meter = el('meter', 'w-14 sm:w-20 h-2.5');
+  meter.max = 1;
+  meter.low = SUCTION_RELEASE_THRESHOLD;
+  meter.optimum = 1;
+  meter.setAttribute('aria-label', label);
+  meter.setAttribute('aria-valuetext', 'Empty');
+  const status = el('span', 'w-12 text-white/80', 'Empty');
+  row.append(title, meter, status);
+  return {row, title, meter, status};
 }
 
 function svgIcon(pathD: string, viewBox = '0 0 24 24'): SVGSVGElement {
@@ -171,6 +192,9 @@ export class HudController {
   private twoPlayerScoreEl: HTMLDivElement;
   private muteBtn: HTMLButtonElement;
   private levelToastEl: HTMLDivElement;
+  private blastBar: HTMLDivElement;
+  private p1Blast = createBlastMeter('Blast');
+  private p2Blast = createBlastMeter('P2 Blast');
 
   private pauseModal: HTMLDivElement;
   private pausePaletteRow: HTMLDivElement;
@@ -258,7 +282,7 @@ export class HudController {
     const hintLine = el(
       'p',
       'text-xs text-white/65 tracking-wide hud-text-shadow text-center max-w-full truncate',
-      'Move: Mouse · Jet: Left-Click or D · Vacuum / Blast: Right-Click or A · F1 Sandbox · Space Pause',
+      'Move: Mouse · Jet: Left-click or D · Hold Right-click or A to pull, release to blast · F1 Sandbox · Space Pause',
     );
 
     this.titleLayer.append(titleTop, hintLine);
@@ -304,6 +328,12 @@ export class HudController {
 
     rightCluster.append(this.muteBtn, sbToggleBtn, pauseBtn);
     this.playBar.append(leftCluster, rightCluster);
+
+    this.blastBar = el(
+      'div',
+      'hidden fixed bottom-3 left-1/2 -translate-x-1/2 flex gap-2 pointer-events-none whitespace-nowrap',
+    );
+    this.blastBar.append(this.p1Blast.row, this.p2Blast.row);
 
     // Non-blocking Level Up Toast
     this.levelToastEl = el(
@@ -557,6 +587,7 @@ export class HudController {
     this.root.append(
       this.titleLayer,
       this.playBar,
+      this.blastBar,
       this.levelToastEl,
       this.pauseModal,
       this.gameOverModal,
@@ -650,6 +681,13 @@ export class HudController {
       this.levelToastEl.classList.add('hidden');
     }
 
+    if (state.mode === 'playing') {
+      this.updateBlastMeter(this.p1Blast, state.p1Charge, state.p1BlastResidual);
+      if (state.subMode === '2p') {
+        this.updateBlastMeter(this.p2Blast, state.p2Charge, state.p2BlastResidual);
+      }
+    }
+
     // Dirty-key check so DOM only updates on discrete state transitions
     const key = [
       state.mode,
@@ -671,6 +709,11 @@ export class HudController {
 
     this.titleLayer.classList.toggle('hidden', state.mode !== 'title');
     this.playBar.classList.toggle('hidden', state.mode !== 'playing' && state.mode !== 'paused');
+    this.blastBar.classList.toggle('hidden', state.mode !== 'playing');
+    this.p2Blast.row.classList.toggle('hidden', state.subMode !== '2p');
+    const p1BlastLabel = state.subMode === '2p' ? 'P1 Blast' : 'Blast';
+    this.p1Blast.title.textContent = p1BlastLabel;
+    this.p1Blast.meter.setAttribute('aria-label', p1BlastLabel);
     this.pauseModal.classList.toggle('hidden', state.mode !== 'paused');
     this.gameOverModal.classList.toggle('hidden', state.mode !== 'gameover');
     this.sandboxBar.classList.toggle('hidden', state.mode !== 'sandbox');
@@ -771,6 +814,23 @@ export class HudController {
       }
 
       this.renderPaletteButtons(this.sandboxPaletteRow, state.paletteId);
+    }
+  }
+
+  private updateBlastMeter(
+    blast: ReturnType<typeof createBlastMeter>,
+    charge: number,
+    residual: number,
+  ): void {
+    const value = charge || residual;
+    if (blast.meter.value !== value) blast.meter.value = value;
+    const status = charge >= SUCTION_RELEASE_THRESHOLD
+      ? 'Ready'
+      : charge > 0 ? 'Charging' : residual > 0 ? 'Spent' : 'Empty';
+    if (blast.status.textContent !== status) {
+      blast.status.textContent = status;
+      blast.meter.setAttribute('aria-valuetext', status);
+      blast.meter.classList.toggle('grayscale', status === 'Spent');
     }
   }
 
